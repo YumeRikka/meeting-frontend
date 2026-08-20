@@ -828,11 +828,17 @@ def _force_kill_browser_for_profile(profile_path):
     target = os.path.normcase(os.path.abspath(profile_path))
     tnorm = target.replace("\\", "/")
     killed = []
+    # 同时覆盖「无头壳 chrome-headless-shell.exe」与「完整 Chrome chrome.exe」：
+    # --login / --inspect 默认 headless=False 用的是完整 chrome.exe，若其未干净退出会残留并
+    # 长期占着 profile 的 Cookies DB / SingletonLock 锁，导致后续 headless 建会读不到 cookie
+    # → 误报「登录态已失效」。两类都要按 profile 路径精准清理。
+    # 仅匹配命令行带本 profile 路径的进程，绝不误伤用户其它 Chrome 会话。
+    browser_names = {"chrome-headless-shell.exe", "chrome.exe", "headless_shell.exe"}
     try:
         import psutil
         for proc in psutil.process_iter(["pid", "name", "cmdline"]):
             try:
-                if (proc.info["name"] or "") != "chrome-headless-shell.exe":
+                if (proc.info["name"] or "").lower() not in browser_names:
                     continue
                 cmd = " ".join(proc.info["cmdline"] or "").replace("\\", "/")
                 if tnorm in cmd:
@@ -841,7 +847,8 @@ def _force_kill_browser_for_profile(profile_path):
             except Exception:
                 continue
     except Exception:
-        # psutil 不可用时的降级：全局强杀 headless shell（单用户本地工具可接受）
+        # psutil 不可用时的降级：仅全局强杀 headless shell（不碰完整 chrome.exe，
+        # 避免误关用户正常浏览窗口）；完整 chrome 的残留清理依赖 psutil 分支。
         try:
             import subprocess
             subprocess.run(["taskkill", "/IM", "chrome-headless-shell.exe", "/F"],
