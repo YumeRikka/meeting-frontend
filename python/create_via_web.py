@@ -76,14 +76,63 @@ def load_accounts(path=None):
     return {a["userid"]: a for a in accs if a.get("userid")}
 
 
+def _looks_like_auth_cookie(c):
+    """粗略判断一个 cookie 是否疑似登录态：HttpOnly 或名称含常见鉴权关键字。
+    仅用于给用户一个『是否真的登录了』的直观提示，不影响实际判定。"""
+    name = (c.get("name") or "").lower()
+    if c.get("httpOnly"):
+        return True
+    hints = ("skey", "uid", "token", "sess", "login", "tmsid", "p_skey",
+             "p_uin", "uin", "ticket", "auth", "csrf", "xsrf", "sid",
+             "sessionid", "openid", "unionid", "passport", "rtk", "appid",
+             "pt_", "qm_", "wx", "lsid", "luin", "lv")
+    return any(h in name for h in hints)
+
+
+def _restore_cookies(ctx, userid):
+    """从 cookies/<userid>.json（login 时 storage_state 导出的完整 cookie 罐）强制回灌登录态。
+
+    这是 Playwright 持久化 profile 在异常关闭 / 进程泄漏占锁导致 cookie 未落盘到
+    profiles/<userid>/Default/Cookies 时的兜底：登录时已经把完整 cookie 存盘，
+    这里重新注入上下文，保证会话可恢复，不依赖 profile 内核的磁盘落盘是否成功。
+    返回 (是否成功注入, 注入的疑似鉴权 cookie 数)。"""
+    sp = _state_path(userid)
+    if not sp.exists():
+        return (False, 0)
+    try:
+        data = json.loads(sp.read_text(encoding="utf-8"))
+        cookies = data.get("cookies", [])
+        if not cookies:
+            return (False, 0)
+        ctx.add_cookies(cookies)
+        n_auth = sum(1 for c in cookies if _looks_like_auth_cookie(c))
+        return (True, n_auth)
+    except Exception as e:
+        print(f"[warn] 回灌 cookies/{userid}.json 失败: {e}")
+        return (False, 0)
+
+
 def save_state(context, userid):
     """持久化上下文已通过 profiles/{userid}/ 自动保存登录态；
-    这里额外导出一份 storage_state 仅作冗余标记，失败（如沙箱无写权限）直接忽略，
-    绝不能让它中断建会流程或触发 REST 回退。"""
+    这里额外导出一份完整 cookie 罐(storage_state)到 cookies/<userid>.json，作为登录态真源，
+    供 --check / 建会在 profile 内核未落盘 cookie 时回灌兜底。失败（如沙箱无写权限）直接忽略。"""
     try:
-        context.storage_state(path=str(_state_path(userid)))
-    except Exception:
-        pass
+        path = _state_path(userid)
+        context.storage_state(path=str(path))
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            cookies = data.get("cookies", [])
+            n_auth = sum(1 for c in cookies if _looks_like_auth_cookie(c))
+            print(f"[login] 已导出登录态文件 cookies/{userid}.json：共 {len(cookies)} 个 cookie，"
+                  f"其中 {n_auth} 个疑似登录态(HttpOnly/鉴权名)。")
+            if n_auth == 0:
+                print("[login] ⚠️ 警告：登录态文件里没有任何疑似鉴权 cookie，"
+                      "可能其实没真正登录成功——请确认扫码/输密后页面确实进入了预定会议表单，"
+                      "而不是只停在登录页。")
+        except Exception:
+            pass
+    except Exception as e:
+        print(f"[warn] 导出 storage_state 失败（已忽略）: {e}")
 
 
 def _require_pw():
@@ -262,6 +311,144 @@ def _is_login_page(page):
         return False
 
 
+def _wait_logged_in(ctx, page, timeout=60000):
+    """轮询直到真正登录成功。
+
+    可靠信号：『预定会议』表单页出现主题输入框(_SUBJECT_SEL)。
+    判定过程：
+      - 任一页面已有主题输入框 -> 成功；
+      - 否则，若当前已无任何「登录页」(说明登录弹窗已关/已跳转，可能已登录)，
+        则打开预定会议表单进一步确认；
+      - 仍有登录页（含未扫码的二维码页）-> 继续等，绝不提前判定成功。
+    不能用「已离开登录页(not _is_login_page)」或「预定会议按钮」单独判定——
+      未登录首页也只显示「登录」按钮、不渲染账号框，两者都会误判为已登录。
+    """
+    deadline = time.time() + timeout / 1000.0
+    while time.time() < deadline:
+        sched = _pick_scheduler_page(ctx)
+        if sched is not None and sched.query_selector(_SUBJECT_SEL):
+            print(f"[login] 已确认登录成功（已进入预定会议表单，URL={sched.url}）。")
+            return sched
+        # 是否还有「登录页」在挡着（未扫码的二维码页、登录弹窗等）
+        has_login_page = False
+        for pg in ctx.pages:
+            try:
+                if "about:blank" in (pg.url or ""):
+                    continue
+                if _is_login_page(pg):
+                    has_login_page = True
+                    break
+            except Exception:
+                pass
+        if not has_login_page:
+            # 没有登录页了：打开表单确认（未登录首页此时也会触发登录，再次出现登录页，下轮再等）
+            try:
+                _open_scheduler(ctx, page)
+            except Exception:
+                pass
+        time.sleep(2)
+    raise RuntimeError("等待登录成功超时（始终未能进入预定会议表单）。请确认已用微信扫码/输入凭证完成登录。")
+
+
+def _dump_login_diag(login_page, label="诊断"):
+    """账号/密码输入框找不到时，把页面里所有 input 和可见文本片段打印出来，便于定位选择器。"""
+    try:
+        print(f"\n[login-diag] {label} 未找到。当前页面 URL={login_page.url}")
+        inputs = login_page.eval_on_selector_all(
+            "input",
+            "els => els.map(e => ({type:e.type,name:e.name,ph:e.placeholder,id:e.id,cls:e.className}))",
+        )
+        for i in inputs:
+            print(f"[login-diag] input: {i}")
+        txts = login_page.eval_on_selector_all(
+            "a,button,span",
+            "els => els.map(e => (e.innerText||'').trim()).filter(t=>t && t.length<=20)",
+        )
+        print("[login-diag] 可见可点文本(片段):", list(dict.fromkeys(txts))[:40])
+    except Exception as e:
+        print(f"[login-diag] 诊断输出失败: {e}")
+
+
+# 已知的「仅跟踪/落地页」cookie，出现这些不代表已登录，需排除以免误判
+_TRACKING_COOKIES = {
+    "web_uid", "landing_url", "landing_path", "landing_referralurl",
+    "landing_referraldomain", "_ga", "_ga_rpmzteberq", "_gcl_au", "_qimei",
+    "_qimei_h38", "_qimei_fingerprint", "_qimei_q36", "h347",
+}
+
+
+def _probe_logged_in(ctx):
+    """在 ctx 下新开一页，打开预定会议表单，有主题输入框即已登录。返回 bool。"""
+    try:
+        page = ctx.new_page()
+        page.goto(WEB_URL, wait_until="domcontentloaded", timeout=60000)
+        sched = _open_scheduler(ctx, page)
+        if sched is not None and sched.query_selector(_SUBJECT_SEL):
+            return True
+        if sched is not None and _is_login_page(sched):
+            return False
+        page.wait_for_timeout(4000)
+        sched = _pick_scheduler_page(ctx)
+        return bool(sched and sched.query_selector(_SUBJECT_SEL))
+    except Exception:
+        return False
+
+
+def check_login(userid, headless=True):
+    """打开已保存的 profile，判断登录态是否有效（供用户自行核验，不影响任何状态）。
+
+    判定走与建会完全一致的可靠路径：打开预定会议表单，有主题输入框即已登录，
+    落在登录页即未登录（不能用「首页是否离开登录态」判定——未登录首页也只显示「登录」按钮）。
+
+    兜底：若 profile 内核未把鉴权 cookie 落盘（浏览器进程泄漏占锁等），
+    则从 cookies/<userid>.json（login 时导出的完整 cookie 罐）回灌再判定；
+    若回灌后通过，会顺手把 cookie 写回 profile，下次直接可用。"""
+    _require_pw()
+    profile = PROFILE_DIR / userid
+    if not profile.exists():
+        print(f"[check] ❌ 账号 {userid} 尚未登录（profiles/{userid} 不存在），请先 --login。")
+        return False
+    with sync_playwright() as p:
+        # 启动前先释放可能残留的浏览器进程占用的 profile 锁（历史泄漏会导致 cookie 写不进 DB）
+        try:
+            _force_kill_browser_for_profile(str(profile))
+        except Exception:
+            pass
+        ctx = p.chromium.launch_persistent_context(str(profile), headless=headless, args=CHROME_ARGS)
+        logged_in = _probe_logged_in(ctx)
+        restored = False
+        if not logged_in:
+            # 兜底：profile 内核未落盘鉴权 cookie 时，从 cookies/<userid>.json 回灌
+            ok, n_auth = _restore_cookies(ctx, userid)
+            if ok:
+                restored = True
+                logged_in = _probe_logged_in(ctx)
+                print(f"[check] 已从 cookies/{userid}.json 回灌 {n_auth} 个疑似登录态 cookie 并重新核验。")
+        if logged_in:
+            msg = f"[check] ✅ 账号 {userid} 登录态有效"
+            if restored:
+                msg += f"（由 cookies/{userid}.json 恢复；profile 内核持久化曾失效，已顺手修复）"
+            else:
+                msg += "（profile 内核持久化正常）"
+            print(msg + "。")
+        else:
+            print(f"[check] ❌ 账号 {userid} 登录态已失效，请重新 --login。")
+        try:
+            cookies = ctx.cookies()
+            names = [c.get("name") for c in cookies if c.get("name")]
+            non_tracking = [n for n in names if n.lower() not in _TRACKING_COOKIES]
+            auth = [n for n in non_tracking if _looks_like_auth_cookie({"name": n})]
+            print(f"[check] 当前上下文 cookie 数={len(cookies)}，非跟踪类: {non_tracking[:15]}")
+            if auth:
+                print(f"[check] 疑似鉴权 cookie: {auth}")
+            elif not non_tracking:
+                print("[check] ⚠️ 只有跟踪类 cookie，无任何登录态。")
+        except Exception:
+            pass
+        ctx.close()  # 若回灌成功，关闭时会把 cookie 落回 profile，完成修复
+    return logged_in
+
+
 # ---------- 一次性交互登录 ----------
 def login_once(userid, account=None, password=None, headless=False, qr=False):
     """打开可见浏览器完成登录，保存登录态到 profiles/{userid}/（持久化，之后建会复用，不再请求验证码）。
@@ -275,48 +462,79 @@ def login_once(userid, account=None, password=None, headless=False, qr=False):
         raise RuntimeError(f"账号 {userid} 缺少登录账号/密码（请在 accounts.json 填 account 与 password）")
 
     profile = str(PROFILE_DIR / userid)
+    # 启动前先释放可能残留的浏览器进程占用的 profile 锁（历史泄漏会导致 cookie 写不进 DB）
+    try:
+        _force_kill_browser_for_profile(profile)
+    except Exception:
+        pass
     with sync_playwright() as p:
-        # 关键：用持久化用户目录，登录态原生保留，后续建会无需重复登录/验证码
         # 关键：用持久化用户目录，登录态原生保留，后续建会无需重复登录/验证码
         ctx = p.chromium.launch_persistent_context(profile, headless=headless, args=CHROME_ARGS)
         page = ctx.new_page()
         page.goto(WEB_URL, wait_until="domcontentloaded", timeout=60000)
+
+        # 触发登录：腾讯会议网页端点「登录」通常会弹出一个新的 passport 窗口/标签页，
+        # 真正的账号/密码输入框在弹窗里；若直接在当前页内联登录，则 login_page 仍是 page。
+        login_page = page
         try:
-            page.get_by_text("登录", exact=True).first.click(timeout=15000)
+            with ctx.expect_popup(timeout=8000) as pop:
+                try:
+                    page.get_by_text("登录", exact=True).first.click(timeout=15000)
+                except Exception:
+                    pass
+            login_page = pop.value
+            print("[login] 检测到登录弹窗，已切换至弹窗页填写凭证。")
+            try:
+                login_page.wait_for_load_state("domcontentloaded", timeout=15000)
+            except Exception:
+                pass
         except Exception:
-            pass
+            print("[login] 未检测到弹窗，使用当前页登录。")
+            login_page = page
 
         if qr:
+            # 尽量让二维码可见（默认登录视图可能就是扫码，也可能要先点「扫码登录」）
             scanned = False
             for label in ["扫码登录", "二维码登录", "微信扫码", "二维码"]:
                 try:
-                    page.get_by_text(label, exact=False).first.click(timeout=4000)
+                    login_page.get_by_text(label, exact=False).first.click(timeout=4000)
                     scanned = True
                     break
                 except Exception:
                     continue
             if not scanned:
-                print("[login] 未找到扫码入口，请手动在页面点「扫码登录」后用微信扫码。")
-            print("[login] 请用手机微信扫描页面二维码完成登录。")
+                print("[login] 未自动定位「扫码登录」入口，请手动在页面点「扫码登录」后用微信扫码。")
+            print("[login] 请在浏览器中用手机微信扫描二维码完成登录（脚本将等待进入预定会议表单）…")
             try:
-                page.get_by_text("预定会议", exact=False).first.wait_for(timeout=120000)
+                _wait_logged_in(ctx, login_page, timeout=120000)
             except Exception:
                 raise RuntimeError("等待扫码登录超时，请重试。")
         else:
-            try:
-                page.get_by_text("账号密码登录", exact=True).click(timeout=8000)
-            except Exception:
-                pass  # 有的版本默认就是账号密码登录
-            page.fill(
-                'input[placeholder*="手机号"], input[placeholder*="邮箱"], input[placeholder*="账号"], input[name="account"]',
-                account,
+            # 切换到「账号密码登录」形态（部分版本默认是扫码，需先点该链接）
+            for label in ["账号密码登录", "使用账号密码登录", "密码登录", "使用密码登录"]:
+                try:
+                    login_page.get_by_text(label, exact=False).first.click(timeout=5000)
+                    print(f"[login] 已切换到密码登录（匹配到：{label}）")
+                    break
+                except Exception:
+                    continue
+            account_locator = (
+                'input[placeholder*="手机号"], input[placeholder*="邮箱"], '
+                'input[placeholder*="账号"], input[name="account"], input[name="u"], '
+                'input[type="text"]'
             )
-            page.fill('input[type="password"]', password)
-            page.get_by_text("登录", exact=True).click(timeout=8000)
+            try:
+                login_page.locator(account_locator).first.wait_for(timeout=10000)
+            except Exception:
+                _dump_login_diag(login_page, label="账号输入框")
+                raise RuntimeError("未找到账号输入框，已输出诊断信息，请查看上方日志。")
+            login_page.fill(account_locator, account)
+            login_page.fill('input[type="password"]', password)
+            login_page.get_by_text("登录", exact=True).first.click(timeout=8000)
             print("[login] 若页面出现短信验证码，请在浏览器中手动完成。")
             print("[login] 重要：验证码请只点一次「发送」，收到后立刻填写，避免触发腾讯「操作过于频繁」。")
             try:
-                page.get_by_text("预定会议", exact=False).first.wait_for(timeout=60000)
+                _wait_logged_in(ctx, login_page, timeout=60000)
             except Exception:
                 raise RuntimeError("登录后未进入主界面（可能登录失败或需要验证），请重试。")
 
@@ -842,8 +1060,16 @@ def _create_meeting_sync(userid, subject, start_ts, end_ts, host_key="", headles
     if not profile.exists():
         raise RuntimeError(f"账号 {userid} 尚未登录，请先运行：python create_via_web.py --login {userid}")
 
+    # 启动前先释放可能残留的浏览器进程占用的 profile 锁，避免 launch 报「profile in use」
+    try:
+        _force_kill_browser_for_profile(str(profile))
+    except Exception:
+        pass
     with _nonblocking_playwright(str(profile)) as p:
         ctx = p.chromium.launch_persistent_context(str(profile), headless=headless, args=CHROME_ARGS)
+        # 兜底：若 profile 内核未落盘鉴权 cookie（浏览器泄漏占锁等），
+        # 从 cookies/<userid>.json 回灌，避免『明明登录过却报登录态已失效』
+        _restore_cookies(ctx, userid)
         # 自动接受任何原生对话框（alert/confirm/beforeunload），避免无头模式下卡死
         ctx.on("dialog", lambda d: _safe_accept(d))
         page = ctx.new_page()
@@ -1197,8 +1423,15 @@ def inspect_meeting_dialog(userid, headless=False):
     profile = PROFILE_DIR / userid
     if not profile.exists():
         raise RuntimeError(f"账号 {userid} 尚未登录，请先运行：python create_via_web.py --login {userid}")
+    # 启动前先释放可能残留的浏览器进程占用的 profile 锁
+    try:
+        _force_kill_browser_for_profile(str(profile))
+    except Exception:
+        pass
     with _nonblocking_playwright(str(profile)) as p:
         ctx = p.chromium.launch_persistent_context(str(profile), headless=headless, args=CHROME_ARGS)
+        # 兜底：同 _create_meeting_sync，防止 profile 内核 cookie 未落盘导致误判未登录
+        _restore_cookies(ctx, userid)
         page = ctx.new_page()
         page.goto(WEB_URL, wait_until="domcontentloaded", timeout=60000)
         sched = _open_scheduler(ctx, page)
@@ -1249,6 +1482,12 @@ if __name__ == "__main__":
             sys.exit(1)
         qr = "--qr" in sys.argv
         login_once(uid, headless=False, qr=qr)
+    elif len(sys.argv) > 1 and sys.argv[1] == "--check":
+        uid = sys.argv[2] if len(sys.argv) > 2 else None
+        if not uid:
+            print("用法: python create_via_web.py --check <userid>")
+            sys.exit(1)
+        check_login(uid, headless=True)
     elif len(sys.argv) > 1 and sys.argv[1] == "--inspect":
         uid = sys.argv[2] if len(sys.argv) > 2 else None
         if not uid:
