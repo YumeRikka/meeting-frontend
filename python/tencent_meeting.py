@@ -500,11 +500,53 @@ def create_meeting_smart(subject, start_ts, duration_min, prefer="web", on_progr
     }
 
 
+def _get_create_via_web():
+    """导入 create_via_web 模块；若磁盘上的源文件比已加载模块新，则自动 reload，
+    确保后端热改 create_via_web.py 后无需重启 Flask 即可生效
+    （避免 importlib.import_module 的模块缓存导致旧代码一直运行、修复不生效）。"""
+    import importlib
+    import importlib.util
+    import os
+    global _CWV_MOD, _CWV_MTIME
+    origin = None
+    try:
+        spec = importlib.util.find_spec("create_via_web")
+        origin = getattr(spec, "origin", None)
+    except Exception:
+        origin = None
+    cur_mtime = None
+    if origin and os.path.exists(origin):
+        try:
+            cur_mtime = os.path.getmtime(origin)
+        except Exception:
+            cur_mtime = None
+    if _CWV_MOD is None:
+        mod = importlib.import_module("create_via_web")
+        _CWV_MOD = mod
+        _CWV_MTIME = cur_mtime
+        return mod
+    if cur_mtime is not None and _CWV_MTIME is not None and cur_mtime > _CWV_MTIME:
+        try:
+            mod = importlib.reload(_CWV_MOD)
+            _CWV_MOD = mod
+            _CWV_MTIME = cur_mtime
+            import time as _t
+            print(f"[reload] create_via_web.py 已热更新（mtime={_t.strftime('%H:%M:%S', _t.localtime(cur_mtime))}）")
+            return mod
+        except Exception as e:
+            print(f"[warn] 热更新 create_via_web 失败，沿用旧模块: {e}")
+            return _CWV_MOD
+    return _CWV_MOD
+
+
+_CWV_MOD = None
+_CWV_MTIME = None
+
+
 def _create_via_web(free_name, free_uid, subject, start_ts, duration_min, on_progress=None):
     """用网页登录方式在 free_uid 账号下建会（不限频）。无凭证/未登录会抛错由上层回退。
     会议号优先从结果页抓取；无头环境结果页崩溃抓不到时，用 REST 反查（也不限频）。"""
-    import importlib
-    cw = importlib.import_module("create_via_web")
+    cw = _get_create_via_web()
     creds = cw.load_accounts().get(free_uid)
     if not creds or not creds.get("password"):
         raise RuntimeError(f"账号 {free_uid} 未配置网页登录密码（accounts.json）")

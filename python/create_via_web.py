@@ -1076,7 +1076,15 @@ def _create_meeting_sync(userid, subject, start_ts, end_ts, host_key="", headles
         ctx = p.chromium.launch_persistent_context(str(profile), headless=headless, args=CHROME_ARGS)
         # 兜底：若 profile 内核未落盘鉴权 cookie（浏览器泄漏占锁等），
         # 从 cookies/<userid>.json 回灌，避免『明明登录过却报登录态已失效』
-        _restore_cookies(ctx, userid)
+        ok, n_auth = _restore_cookies(ctx, userid)
+        # 诊断：打印回灌结果与上下文内 cookie 概况，便于定位『明明登录却报失效』
+        try:
+            cur = ctx.cookies()
+            cur_auth = [c["name"] for c in cur if _looks_like_auth_cookie(c)]
+            print(f"[diag][create] 账号 {userid}: 回灌 cookies json ok={ok}, 注入疑似鉴权={n_auth}; "
+                  f"上下文 cookie 数={len(cur)}, 疑似鉴权={cur_auth}")
+        except Exception as e:
+            print(f"[diag][create] 读取上下文 cookie 异常: {e}")
         # 自动接受任何原生对话框（alert/confirm/beforeunload），避免无头模式下卡死
         ctx.on("dialog", lambda d: _safe_accept(d))
         page = ctx.new_page()
@@ -1085,11 +1093,27 @@ def _create_meeting_sync(userid, subject, start_ts, end_ts, host_key="", headles
         if on_progress:
             on_progress(1, PROGRESS_STEPS[1])
 
-        # ---- 提前检测登录态：打开预定会议页后若实际落到了登录页（会话过期），
-        #      立即报错，避免后面傻等 30s 主题框超时（每个过期账号省 ~30s）----
-        if _is_login_page(page) or _is_login_page(sched):
-            raise RuntimeError(
-                f"账号 {userid} 登录态已失效，请重新登录（运行 create_via_web.py --login {userid}）")
+        # ---- 提前检测登录态：打开预定会议页后若实际落到了登录页（会话过期）----
+        if _is_login_page(page) or (sched is not None and _is_login_page(sched)):
+            # 诊断：打印当前 URL 与是否有主题输入框，定位到底是『真过期』还是『cookie 没生效』
+            try:
+                print(f"[diag][create] 账号 {userid} 初判为登录页: page.url={page.url}, "
+                      f"sched.url={sched.url if sched else None}, "
+                      f"sched 有主题框={bool(sched.query_selector(_SUBJECT_SEL)) if sched else 'N/A'}")
+            except Exception:
+                pass
+            # 重试一次：刚回灌的 cookie 有时需在 reload 后才真正生效（绕过首跳竞态）
+            try:
+                page.reload(wait_until="domcontentloaded", timeout=60000)
+                page.wait_for_timeout(2000)
+                sched = _open_scheduler(ctx, page)
+            except Exception:
+                pass
+            if not (_is_login_page(page) or (sched is not None and _is_login_page(sched))):
+                print(f"[create] 账号 {userid} reload 后登录态恢复，继续建会")
+            else:
+                raise RuntimeError(
+                    f"账号 {userid} 登录态已失效，请重新登录（运行 create_via_web.py --login {userid}）")
 
         # ---- 先展开「更多设置」折叠区（高级选项默认折叠，不展开则密钥/提前加入等无法设置）----
         _ensure_advanced_settings_expanded(sched)
