@@ -1093,25 +1093,35 @@ def _create_meeting_sync(userid, subject, start_ts, end_ts, host_key="", headles
         if on_progress:
             on_progress(1, PROGRESS_STEPS[1])
 
-        # ---- 提前检测登录态：打开预定会议页后若实际落到了登录页（会话过期）----
-        if _is_login_page(page) or (sched is not None and _is_login_page(sched)):
-            # 诊断：打印当前 URL 与是否有主题输入框，定位到底是『真过期』还是『cookie 没生效』
-            try:
-                print(f"[diag][create] 账号 {userid} 初判为登录页: page.url={page.url}, "
-                      f"sched.url={sched.url if sched else None}, "
-                      f"sched 有主题框={bool(sched.query_selector(_SUBJECT_SEL)) if sched else 'N/A'}")
-            except Exception:
-                pass
-            # 重试一次：刚回灌的 cookie 有时需在 reload 后才真正生效（绕过首跳竞态）
+        # ---- 提前检测登录态：以『主题输入框(_SUBJECT_SEL)是否存在』为唯一可靠信号 ----
+        # 腾讯会议「预定会议」表单页（已登录）才有主题输入框；登录页/过期会话没有。
+        # 只要有主题框，就认定已登录、直接继续建会——彻底绕开 _is_login_page 的各类误判
+        # （历史上曾因表单页上的「扫码登录」文案、或「主持人/账号」类字段被误判为登录页，
+        #  导致明明已注入有效 cookie、表单页也加载出来了，却仍报『登录态已失效』）。
+        has_subject = bool(sched is not None and sched.query_selector(_SUBJECT_SEL))
+        if has_subject:
+            # 已确认登录、表单已就绪，直接进入后续建会步骤
+            pass
+        else:
+            # 主题框缺失：先判断是真登录页（过期）还是页面仍在加载（React 未渲染完）
+            login_now = _is_login_page(page) or (sched is not None and _is_login_page(sched))
+            if login_now:
+                print(f"[diag][create] 账号 {userid} 初判为登录页(主题框缺失): "
+                      f"page.url={page.url}, sched.url={sched.url if sched else None}")
+                raise RuntimeError(
+                    f"账号 {userid} 登录态已失效，请重新登录（运行 create_via_web.py --login {userid}）")
+            # 非登录页但无主题框：多半是页面尚未渲染完，reload 一次再确认
             try:
                 page.reload(wait_until="domcontentloaded", timeout=60000)
-                page.wait_for_timeout(2000)
+                page.wait_for_timeout(2500)
                 sched = _open_scheduler(ctx, page)
             except Exception:
                 pass
-            if not (_is_login_page(page) or (sched is not None and _is_login_page(sched))):
-                print(f"[create] 账号 {userid} reload 后登录态恢复，继续建会")
+            if sched is not None and sched.query_selector(_SUBJECT_SEL):
+                pass  # reload 后表单就绪，继续建会
             else:
+                print(f"[diag][create] 账号 {userid} reload 后仍无主题框: "
+                      f"page.url={page.url}, sched.url={sched.url if sched else None}")
                 raise RuntimeError(
                     f"账号 {userid} 登录态已失效，请重新登录（运行 create_via_web.py --login {userid}）")
 
