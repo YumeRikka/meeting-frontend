@@ -598,6 +598,49 @@ def _stop_playwright_nonblocking(p):
     t.join(timeout=2)
 
 
+def _force_kill_browser_for_profile(profile_path):
+    """兜底回收浏览器：非阻塞 p.stop() 默认 2s 超时后，浏览器可能仍未死透，继续占着
+    profile 的 Cookies DB / SingletonLock 锁，导致下次同账号建会读不到 cookie → 误报
+    「登录态已失效」，失败又泄漏、泄漏又失败，恶性循环。
+
+    这里按 profile 路径强制杀掉残留的 chrome-headless-shell 进程（仅杀命令行带本 profile
+    路径的，不误伤其它会话），并清理可能残留的 SingletonLock，确保锁一定释放。
+    """
+    import os
+    target = os.path.normcase(os.path.abspath(profile_path))
+    tnorm = target.replace("\\", "/")
+    killed = []
+    try:
+        import psutil
+        for proc in psutil.process_iter(["pid", "name", "cmdline"]):
+            try:
+                if (proc.info["name"] or "") != "chrome-headless-shell.exe":
+                    continue
+                cmd = " ".join(proc.info["cmdline"] or "").replace("\\", "/")
+                if tnorm in cmd:
+                    proc.kill()
+                    killed.append(proc.info["pid"])
+            except Exception:
+                continue
+    except Exception:
+        # psutil 不可用时的降级：全局强杀 headless shell（单用户本地工具可接受）
+        try:
+            import subprocess
+            subprocess.run(["taskkill", "/IM", "chrome-headless-shell.exe", "/F"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+        except Exception:
+            pass
+    # 清理可能残留的 SingletonLock（进程已杀，安全删除）
+    lock = os.path.join(target, "SingletonLock")
+    try:
+        if os.path.exists(lock):
+            os.remove(lock)
+    except Exception:
+        pass
+    if killed:
+        print(f"[cleanup] 强制回收浏览器进程 {len(killed)} 个（profile={os.path.basename(target)}），释放 profile 锁")
+
+
 def _reset_thread_event_loop():
     """卸载 sync_playwright().start() 在当前线程安装的 asyncio 事件循环。
 
@@ -630,18 +673,24 @@ def _reset_thread_event_loop():
 
 
 @contextmanager
-def _nonblocking_playwright():
+def _nonblocking_playwright(profile=None):
     """替代 `with sync_playwright() as p:`：退出时非阻塞关闭，绝不因浏览器进程
     不响应而卡死。关键：把 p.stop() 放到守护线程带超时执行，避免 `with` 原生的
     p.stop() 在浏览器进程不响应时阻塞数十秒（表现为「结果页已抓取成功却还等很久」）。
     退出后显式卸载当前线程的 asyncio 事件循环，避免同线程换账号重试时误报
-    "Sync API inside the asyncio loop"。"""
+    "Sync API inside the asyncio loop"。
+
+    profile: 传入则退出时兜底强制回收该 profile 的残留浏览器进程（按路径精确强杀 +
+    清理 SingletonLock），避免浏览器泄漏占锁导致下次同账号建会误报「登录态已失效」。
+    """
     p = sync_playwright().start()
     try:
         yield p
     finally:
         _stop_playwright_nonblocking(p)
         _reset_thread_event_loop()
+        if profile:
+            _force_kill_browser_for_profile(profile)
 
 
 def _scrape_result(page):
@@ -793,7 +842,7 @@ def _create_meeting_sync(userid, subject, start_ts, end_ts, host_key="", headles
     if not profile.exists():
         raise RuntimeError(f"账号 {userid} 尚未登录，请先运行：python create_via_web.py --login {userid}")
 
-    with _nonblocking_playwright() as p:
+    with _nonblocking_playwright(str(profile)) as p:
         ctx = p.chromium.launch_persistent_context(str(profile), headless=headless, args=CHROME_ARGS)
         # 自动接受任何原生对话框（alert/confirm/beforeunload），避免无头模式下卡死
         ctx.on("dialog", lambda d: _safe_accept(d))
@@ -802,6 +851,12 @@ def _create_meeting_sync(userid, subject, start_ts, end_ts, host_key="", headles
         sched = _open_scheduler(ctx, page)
         if on_progress:
             on_progress(1, PROGRESS_STEPS[1])
+
+        # ---- 提前检测登录态：打开预定会议页后若实际落到了登录页（会话过期），
+        #      立即报错，避免后面傻等 30s 主题框超时（每个过期账号省 ~30s）----
+        if _is_login_page(page) or _is_login_page(sched):
+            raise RuntimeError(
+                f"账号 {userid} 登录态已失效，请重新登录（运行 create_via_web.py --login {userid}）")
 
         # ---- 先展开「更多设置」折叠区（高级选项默认折叠，不展开则密钥/提前加入等无法设置）----
         _ensure_advanced_settings_expanded(sched)
@@ -1142,7 +1197,7 @@ def inspect_meeting_dialog(userid, headless=False):
     profile = PROFILE_DIR / userid
     if not profile.exists():
         raise RuntimeError(f"账号 {userid} 尚未登录，请先运行：python create_via_web.py --login {userid}")
-    with sync_playwright() as p:
+    with _nonblocking_playwright(str(profile)) as p:
         ctx = p.chromium.launch_persistent_context(str(profile), headless=headless, args=CHROME_ARGS)
         page = ctx.new_page()
         page.goto(WEB_URL, wait_until="domcontentloaded", timeout=60000)
