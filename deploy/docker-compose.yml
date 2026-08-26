@@ -21,6 +21,7 @@ services:
       - ./config/.env:/app/python/.env:ro
       # 持久化数据（登录态、卡密库）—— 重启不丢
       - ./data/profiles:/app/python/profiles
+      - ./data/cookies:/app/python/cookies      # 登录态回灌兜底 JSON（login 写入、运行时读取，必须共享同一卷）
       - ./data:/app/data
     shm_size: "256mb"
     command: ["python", "/app/h5/app.py"]

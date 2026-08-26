@@ -42,7 +42,7 @@ api.yourdomain.com  →  容器内部 localhost:5000
 
 ```bash
 cd <NAS_PROJECT_DIR>
-mkdir -p deploy/config deploy/data
+mkdir -p deploy/config deploy/data deploy/data/profiles deploy/data/cookies
 cp /你本机/meeting-bot/python/accounts.json deploy/config/accounts.json
 cp /你本机/meeting-bot/python/.env           deploy/config/.env
 ```
@@ -88,7 +88,14 @@ docker compose -f docker-compose.login.yml up -d
    docker compose up -d
    ```
 
-登录态已写入 `deploy/data/profiles`，重启容器不丢。
+登录态已写入 `deploy/data/profiles`（浏览器内核态）与 `deploy/data/cookies`（回灌兜底 JSON，二者都挂了共享卷 `./data/cookies:/app/python/cookies`，重启容器不丢）。
+
+> 验证登录态真的落盘了（强烈建议，避免「以为登上了实际没落盘」）：
+> ```bash
+> docker exec -it meeting-bot python /app/python/create_via_web.py --check wemeeting8280568
+> # 期望：✅ 账号 wemeeting8280568 登录态有效（profile 内核持久化正常）；疑似鉴权 cookie: [...]
+> ```
+> 对 5 个账号各跑一次 `--check`，全 ✅ 才算登录完成。
 
 ---
 
@@ -153,7 +160,8 @@ cpolar http 5000
 
 ## 常见问题
 
-- 建会报未登录 / 跳登录页：登录态过期，重跑登录流程。
+- 建会报未登录 / 跳登录页：登录态过期，重跑登录流程。若已重新登录仍报失效，先 `docker exec -it meeting-bot python /app/python/create_via_web.py --check <uid>` 看是真过期还是回灌失效（漏挂 `cookies/` 卷会导致回灌兜底读不到 `cookies/<uid>.json`）。
+- 升级代码后登录态「一夜回到解放前」：`docker compose build` 会重建镜像层，`/app/python/cookies` 若不挂卷会被清空。务必确认 `docker-compose*.yml` 含 `./data/cookies:/app/python/cookies`（当前版本已配）。
 - 无头 Chromium 崩溃：已加 `--no-sandbox --disable-dev-shm-usage`；仍崩就把 compose 里 `shm_size` 调到 `512mb`。
 - 端口被占：改 compose `ports` 左侧（主机端口）。
 - 密码里有 `$` 等特殊字符：`deploy/config/.env` 里用双引号包住，例如 `SECRET_KEY="ab$cd"`。

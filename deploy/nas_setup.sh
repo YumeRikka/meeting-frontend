@@ -2,7 +2,9 @@
 # ============================================================
 # meeting-bot · NAS 部署脚本（在 NAS 上 ssh 进去后执行）
 # 前置：
-#   1) 本机已 `git push origin main`（本地领先 1 个提交 9978e9b）
+#   1) 本机已 `git push origin main`（含登录态修复提交 28a9b0f..4eebe92；当前本地领先 origin 5 个提交）。
+#      ⚠️ 若改用下方 git clone 拉代码，必须先保证 push 过，否则 NAS 会拿到缺登录态修复的旧代码。
+#      更稳的做法（首迁推荐）：直接把本机整个 meeting-bot 目录 scp 到 NAS（见 README/迁移文档 §3 方式 A）。
 #   2) NAS 已装 Docker（docker -v 正常）
 #   3) 本机已把凭证 scp 到 <NAS_DIR>/deploy/config 与 /data（见本机侧步骤）
 # ============================================================
@@ -34,6 +36,10 @@ for f in config/.env config/accounts.json data/cards.db; do
     exit 1
   fi
 done
+
+# 登录态回灌兜底目录（login 写入 cookies/<uid>.json，运行时读取；首次为空，登录后自动生成）
+mkdir -p data/cookies
+echo "[ok] data/cookies 已就绪（登录态回灌兜底目录）"
 
 # ===================== ④ 构建并启动后端 =====================
 # 注意：极空间若装的是老版 docker-compose（v1），把下面 `docker compose` 改成 `docker-compose`

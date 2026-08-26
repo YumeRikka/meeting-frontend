@@ -44,7 +44,7 @@ Windows 可关机（除非还要用微信群机器人，见 §8）
 - [ ] NAS 已安装 **Docker**（应用中心里装，或 SSH 后 `docker -v` 验证）。
 - [ ] 已开启 **SSH**（端口以你 NAS 实际为准），或能用 NAS 的「终端/File Station」。
 - [ ] 你有一个域名托管在 **Cloudflare**，且 `api.rikka.com.cn` 已是它名下的记录。
-- [ ] 本机 Windows 上的 `meeting-bot` 仓库是**完整最新**的（含尚未推送的修复提交，如「会议信息返回加主持人密钥」那条）。⚠️ 这点很重要，见 §3 警告。
+- [ ] 本机 Windows 上的 `meeting-bot` 仓库是**完整最新**的，且**登录态修复提交已全部就位**（本地领先 `origin/main` 5 个提交：`28a9b0f` 浏览器进程泄漏占锁、`6363414` 登录态持久化+`--check`+cookie 回灌、`4e095e0` 清锁漏杀完整 Chrome、`3825914` 后端热加载、`4eebe92` 登录态误失效假阳性修复）。⚠️ 这点很重要，见 §3 警告——漏了这些，NAS 上建会会反复误报「登录态已失效」。
 
 ---
 
@@ -56,7 +56,8 @@ Windows 可关机（除非还要用微信群机器人，见 §8）
 | 账号密码 `accounts.json`             | `python/accounts.json`      | `deploy/config/accounts.json` | ✅     | 5 个账号、含密码                                 |
 | 环境变量 `.env`                      | `python/.env`               | `deploy/config/.env`          | ✅     | 腾讯会议 REST 凭证 + `HOST_KEY` + `ADMIN_TOKEN` |
 | 卡密库 `cards.db`                   | `h5/cards.db`               | `deploy/data/cards.db`        | ✅     | **不搬会丢失全部卡密与已用次数**                        |
-| 登录态 `profiles/`                  | `python/profiles/`          | `deploy/data/profiles/`       | ⚠️ 可选 | **不保证跨平台可用**，见 §4                         |
+| 登录态 `profiles/`                  | `python/profiles/`          | `deploy/data/profiles/`       | ⚠️ 可选 | **不保证跨平台可用**，见 §4；但运行时必须由登录流程重新生成并落盘到此处 |
+| 登录态回灌 `cookies/`               | `python/cookies/`           | `deploy/data/cookies/`        | ✅     | login 时 `save_state` 写出 `cookies/<uid>.json`（完整 cookie 罐），运行时 `_restore_cookies` 读取做兜底。**必须挂卷且与 login/运行时容器共享同一份**，否则回灌失效、登录态误报丢失 |
 | Cloudflare Tunnel                | Windows 本机 cloudflared      | NAS 容器 cloudflared            | ✅     | 见 §6，必须停掉 Windows 那份                      |
 
 > 路径说明：`<NAS_PROJECT_DIR>` 是**占位变量**，指你把 `meeting-bot` 项目放在 NAS 上的**真实绝对路径**。不同 NAS 默认挂载点不同（群晖通常 `/volume1/共享文件夹/...`、威联通 `/share/...`、飞牛/TrueNAS 类似 `/mnt/池名/...`）。请把下文所有 `<NAS_PROJECT_DIR>` 替换成你 NAS 上实际用来放 docker 项目的目录（例如 `/volume1/docker/meeting-bot`）。
@@ -106,7 +107,7 @@ ssh -p 10000 root@<NAS_IP>
 cd <NAS_PROJECT_DIR>
 
 # 建挂载目录
-mkdir -p deploy/config deploy/data
+mkdir -p deploy/config deploy/data deploy/data/profiles deploy/data/cookies
 
 # 凭证（从本机拷过来；若用方式 A 整体复制，这些已经在 deploy 外了，需单独归位）
 cp python/accounts.json   deploy/config/accounts.json
@@ -114,6 +115,10 @@ cp python/.env           deploy/config/.env
 
 # 卡密库（务必带过去，否则卡全部清零）
 cp h5/cards.db           deploy/data/cards.db
+
+# cookies/ 是登录态回灌兜底的落盘目录，首次为空即可，由 §6 登录流程自动生成
+# 注意：它必须作为共享卷挂载（已在 docker-compose*.yml 配好 ./data/cookies:/app/python/cookies），
+# 否则 login 容器写入的 cookies/<uid>.json 在 down 后即丢失，运行时读不到 -> 回灌失效。
 
 # .env 含密钥，收紧权限（可选但建议）
 chmod 600 deploy/config/.env
@@ -172,7 +177,14 @@ docker compose -f docker-compose.login.yml up -d
    docker compose -f docker-compose.login.yml down
    docker compose up -d
    ```
-   登录态已写入 `deploy/data/profiles/`，重启容器不丢。
+   登录态已写入 `deploy/data/profiles/`（浏览器内核态）与 `deploy/data/cookies/`（回灌兜底 JSON），两者都挂了共享卷，**重启容器不丢**。
+
+   > 验证登录态真的持久化了（强烈建议，避免「以为登上了实际没落盘」）：
+   > ```bash
+   > docker exec -it meeting-bot python /app/python/create_via_web.py --check wemeeting8280568
+   > # 期望：✅ 账号 wemeeting8280568 登录态有效（profile 内核持久化正常）；疑似鉴权 cookie: [...]
+   > ```
+   > 对 5 个账号各跑一次 `--check`，全 ✅ 才算登录完成。
 
 ### 6.2 迁移旧 profile（省事但有风险，不保证成功）
 
@@ -295,6 +307,8 @@ NAS 出问题想退回 Windows 原状：
 - **忘了搬 `cards.db`** → 所有卡密清零、已用次数归零。✅ §4 必拷。
 - **Windows 和 NAS 同时跑 Tunnel** → `api.rikka.com.cn` 在两家间跳，建会时灵时不灵。✅ 先停 Windows 再起 NAS（§7）。
 - **profile 跨平台不兼容** → 登录态用不了。✅ 直接走 §6.1 重新登录。
+- **漏挂 `cookies/` 卷** → 登录态回灌兜底失效：login 容器写的 `cookies/<uid>.json` 在 `down` 后被删，运行时容器读不到，建会会误报「登录态已失效」（这轮在 Windows 本机反复踩过这个坑）。✅ 两份 `docker-compose*.yml` 都已加 `./data/cookies:/app/python/cookies`；若用旧版 compose，务必补上。
+- **登录了却没落盘** → 误以为登上了实际 profile 内核没写进 cookie。✅ 登录后务必用 §6.1 的 `--check` 逐个验证，看到「疑似鉴权 cookie: [...]」才作数。
 - **端口被占** → 改 `docker-compose.yml` 里 `ports` 的**左侧**（主机端口）。
 - **`.env` 里密码含 `$` 等特殊字符** → 用双引号包住，如 `SECRET_KEY="ab$cd"`，否则被 shell 解析。
 - **无头 Chromium 崩溃** → 镜像已带 `--no-sandbox --disable-dev-shm-usage`；仍崩就把 `shm_size` 调到 `512mb`。
