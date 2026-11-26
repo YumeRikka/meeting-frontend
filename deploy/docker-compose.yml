@@ -13,13 +13,15 @@ services:
       - PORT=5000
       - CARDS_DB=/app/data/cards.db
       - DISPLAY=:99
+      # 账号/策略配置指向可写数据卷——网页端账号管理会写这两个文件（只读挂载会导致保存失败）
+      - ACCOUNTS_PATH=/app/data/config/accounts.json
+      - SETTINGS_PATH=/app/data/config/settings.json
     env_file:
       - ./config/.env
     volumes:
-      # 凭证（从你本机 python/accounts.json、python/.env 拷过来，见 README）
-      - ./config/accounts.json:/app/python/accounts.json:ro
+      # .env 只读挂载（tencent_meeting 从脚本同目录读取，不写）
       - ./config/.env:/app/python/.env:ro
-      # 持久化数据（登录态、卡密库）—— 重启不丢
+      # 持久化数据（登录态、卡密库、账号/策略配置）—— 重启不丢
       - ./data/profiles:/app/python/profiles
       - ./data/cookies:/app/python/cookies      # 登录态回灌兜底 JSON（login 写入、运行时读取，必须共享同一卷）
       - ./data:/app/data

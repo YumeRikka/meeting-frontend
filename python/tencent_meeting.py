@@ -91,6 +91,23 @@ def _request(method, uri, body_str="", timeout=None):
             data = resp.json()
         except Exception:
             data = resp.text
+        # 解析腾讯标准错误体，给出可读提示（覆盖 discover / precheck 等所有 REST 调用）
+        err_info = None
+        if isinstance(data, dict):
+            err_info = data.get("error_info")
+            if not err_info and data.get("error_code"):
+                err_info = {"error_code": data.get("error_code"), "message": data.get("message")}
+        if err_info:
+            code = err_info.get("error_code")
+            msg = err_info.get("message") or err_info.get("new_error_code") or ""
+            hint = ""
+            if code == 20001:
+                hint = "（operator_id 对应的用户在新企业不存在，请检查 settings.json 的 discovery_operator_id 是否为新企业的真实 userid）"
+            elif code == 500125:
+                hint = "（来源 IP 不在应用白名单，请在腾讯开放平台给服务器出口 IP 加白名单）"
+            elif code in (9042, 9100, 9101, 9102, 9103, 9104):
+                hint = "（无权限，请确认自建应用已开通对应权限点，且 operator_id 有该操作权限）"
+            raise RuntimeError(f"腾讯会议 API 错误 {code}: {msg}{hint}")
         raise RuntimeError(f"HTTP {resp.status_code}: {data}")
     # 部分接口（如取消会议）成功时返回空 body
     if not resp.text.strip():
@@ -155,10 +172,71 @@ def get_meetings(userid, deadline=None, diag=None):
     return meetings
 
 
+# accounts.json 真源缓存（mtime 驱动热重载）
+_ACCT_MAP = None
+_ACCT_MTIME = None
+
+
+def _accounts_path():
+    # 容器部署时可指向挂载的可写数据卷（网页端账号管理需写此文件）；本机默认仍读脚本同目录。
+    override = os.getenv("ACCOUNTS_PATH")
+    if override:
+        return Path(override)
+    return Path(__file__).resolve().parent / "accounts.json"
+
+
+def _read_account_map(p):
+    """读取 accounts.json，返回 {userid: {name,userid,account,password,enabled,order,
+    host_key,capacity,source,uuid,phone,email}}。"""
+    if not p.exists():
+        return {}
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    out = {}
+    for a in data.get("accounts", []):
+        if not a.get("userid"):
+            continue
+        out[a["userid"]] = {
+            "name": a.get("name", a["userid"]),
+            "userid": a["userid"],
+            "account": a.get("account", ""),
+            "password": a.get("password", ""),
+            "enabled": a.get("enabled", True),
+            "order": int(a.get("order", 999) or 999),
+            "host_key": (a.get("host_key") or "").strip(),
+            "capacity": int(a.get("capacity", 300) or 300),
+            "source": a.get("source", "manual"),
+            "uuid": a.get("uuid", ""),
+            "phone": a.get("phone", ""),
+            "email": a.get("email", ""),
+        }
+    return out
+
+
+def get_account_map(reload=False):
+    """返回完整账号信息字典（按 userid 索引），优先 accounts.json，支持 mtime 热重载。"""
+    global _ACCT_MAP, _ACCT_MTIME
+    p = _accounts_path()
+    mtime = p.stat().st_mtime if p.exists() else 0
+    if _ACCT_MAP is None or reload or (_ACCT_MTIME is not None and mtime > _ACCT_MTIME):
+        _ACCT_MTIME = mtime
+        _ACCT_MAP = _read_account_map(p)
+    return _ACCT_MAP
+
+
 def get_candidate_accounts():
-    """从 .env 解析候选会议账号，返回 [(显示名, userid), ...]。
-    优先级：MEETING_ACCOUNTS（name:userid 逗号分隔）> MEETING_USERIDS（逗号分隔）> MEETING_USERID（单账号）。
-    """
+    """返回候选会议账号 [(显示名, userid), ...]。
+    优先读 accounts.json（尊重 enabled，按 order 排序）；不存在时回退 .env 的
+    MEETING_ACCOUNTS / MEETING_USERIDS / MEETING_USERID（保证不破坏现有部署）。"""
+    amap = get_account_map()
+    if amap:
+        accs = [a for a in amap.values() if a.get("enabled", True)]
+        accs.sort(key=lambda a: a.get("order", 999))
+        return [(a["name"], a["userid"]) for a in accs]
     raw = os.getenv("MEETING_ACCOUNTS", "").strip()
     accounts = []
     if raw:
@@ -182,6 +260,57 @@ def get_candidate_accounts():
         if single:
             accounts.append((single, single))
     return accounts
+
+
+def list_corp_users(operator_id, page_size=20):
+    """拉取企业通讯录用户列表（自动翻页），返回脱敏候选 [{userid,name,phone,email,uuid}]。
+    用 TC3 签名调 GET /v1/users/list；operator_id 需有『查看企业通讯录』权限，
+    自建应用需开通『查看企业用户』权限点。返回字段名做了多种可能兼容（接口字段名以实际为准）。"""
+    if not all([APPID, SDKID, SECRET_ID, SECRET_KEY]):
+        raise RuntimeError("缺少腾讯会议凭证，请检查 .env")
+    users = []
+    page = 1
+    while True:
+        params = (f"operator_id={operator_id}&operator_id_type=1"
+                  f"&page={page}&page_size={page_size}")
+        uri = f"/v1/users/list?{params}"
+        try:
+            data = _request("GET", uri)
+        except Exception as e:
+            raise RuntimeError(f"拉取企业通讯录失败: {e}")
+        lst = (data.get("user_list") or data.get("users")
+               or data.get("user_info_list") or [])
+        for u in lst:
+            users.append({
+                "userid": u.get("userid") or u.get("user_id") or u.get("id") or "",
+                "name": (u.get("username") or u.get("name") or u.get("nickname")
+                         or u.get("alias") or ""),
+                "phone": u.get("phone") or u.get("mobile") or u.get("phone_number") or "",
+                "email": u.get("email") or "",
+                "uuid": u.get("uuid") or u.get("open_userid") or "",
+            })
+        total = data.get("total_count") or data.get("total")
+        if total is not None and len(users) >= int(total):
+            break
+        if len(lst) < page_size:
+            break
+        if not lst:
+            break
+        page += 1
+        if page > 50:
+            break
+    seen = set(); out = []
+    for u in users:
+        if not u["userid"] or u["userid"] in seen:
+            continue
+        seen.add(u["userid"]); out.append(u)
+    return out
+
+
+def check_login_status(userid, headless=True):
+    """调用 create_via_web.check_login 判定该账号登录态是否有效（会启动一次浏览器）。"""
+    cw = _get_create_via_web()
+    return cw.check_login(userid, headless=headless)
 
 
 def _overlaps(start_ts, end_ts, buf, m):
@@ -231,8 +360,9 @@ def find_free_account(candidates, start_ts, end_ts, buf, deadline=None):
     return None, None, details, "conflict"
 
 
-def _raw_create(subject, start_ts, duration_min, host_userid):
-    """在指定账号下创建会议，返回 (join_url, meeting_code)。"""
+def _raw_create(subject, start_ts, duration_min, host_userid, host_key=None):
+    """在指定账号下创建会议，返回 (join_url, meeting_code)。
+    host_key: 该账号专属主持人密钥（优先用账号级，缺省回落全局 HOST_KEY）。"""
     end_ts = start_ts + duration_min * 60
     # 会议设置：allow_in_before_host=false = 主持人进入前成员不可进入
     settings = {
@@ -249,9 +379,10 @@ def _raw_create(subject, start_ts, duration_min, host_userid):
         "settings": settings,
     }
     # 主持人密钥：腾讯会议要求 enable_host_key + host_key 作为顶层字段（不是放在 settings 里）
-    if HOST_KEY:
+    hk = (host_key or "").strip() or HOST_KEY
+    if hk:
         body["enable_host_key"] = True
-        body["host_key"] = HOST_KEY
+        body["host_key"] = hk
 
     body_str = json.dumps(body, ensure_ascii=False)
     data = _request("POST", URI, body_str)
@@ -405,7 +536,7 @@ def log_precheck(details, status, free_name, free_uid):
     _log.info("冲突预检：\n%s\n  => %s", "\n".join(lines), verdict)
 
 
-def create_meeting_smart(subject, start_ts, duration_min, prefer="web", on_progress=None):
+def create_meeting_smart(subject, start_ts, duration_min, prefer="web", on_progress=None, min_capacity=None):
     """智能建会：遍历候选账号找一个请求时段空闲的建会；全冲突则返回冲突明细、不建会。
     建会方式：
       prefer="web"  -> 优先用网页登录建会（不限频，可设名称+主持人密钥）；
@@ -421,6 +552,28 @@ def create_meeting_smart(subject, start_ts, duration_min, prefer="web", on_progr
     candidates = get_candidate_accounts()
     if not candidates:
         raise RuntimeError("未配置任何会议账号（MEETING_ACCOUNTS / MEETING_USERIDS / MEETING_USERID）")
+
+    # 容量过滤：需要 300+ 人会议时，仅容量足够、且(如需 500 人)带 host_key 的账号进候选池
+    if min_capacity:
+        amap = get_account_map()
+        need = int(min_capacity)
+
+        def _eligible(uid):
+            a = amap.get(uid)
+            if not a:
+                return True
+            if int(a.get("capacity", 300) or 300) < need:
+                return False
+            if need >= 500 and not a.get("host_key"):
+                return False
+            return True
+
+        filtered = [(n, u) for (n, u) in candidates if _eligible(u)]
+        if not filtered:
+            raise RuntimeError(
+                f"没有可承载 {need} 人会议的账号（需 capacity>={need}"
+                + (" 且配置 host_key" if need >= 500 else "") + "）")
+        candidates = filtered
 
     # 腾讯会议最短会议时长 15 分钟，低于此值表单/接口会拒绝，统一兜底到下限
     duration_min = normalize_duration_min(duration_min)
@@ -487,7 +640,9 @@ def create_meeting_smart(subject, start_ts, duration_min, prefer="web", on_progr
         else:
             raise RuntimeError("网页建会失败（已禁用 REST 回退以保留配额）：" + " | ".join(web_errs))
 
-    url, code = _raw_create(subject, start_ts, duration_min, free_uid)
+    amap = get_account_map()
+    hk = (amap.get(free_uid, {}) or {}).get("host_key", "") or HOST_KEY
+    url, code = _raw_create(subject, start_ts, duration_min, free_uid, host_key=hk)
     return {
         "ok": True,
         "url": url,
@@ -495,7 +650,7 @@ def create_meeting_smart(subject, start_ts, duration_min, prefer="web", on_progr
         "account": free_name,
         "userid": free_uid,
         "buffer": buf,
-        "host_key": HOST_KEY,
+        "host_key": hk,
         "method": "rest",
     }
 

@@ -312,3 +312,53 @@ NAS 出问题想退回 Windows 原状：
 - **端口被占** → 改 `docker-compose.yml` 里 `ports` 的**左侧**（主机端口）。
 - **`.env` 里密码含 `$` 等特殊字符** → 用双引号包住，如 `SECRET_KEY="ab$cd"`，否则被 shell 解析。
 - **无头 Chromium 崩溃** → 镜像已带 `--no-sandbox --disable-dev-shm-usage`；仍崩就把 `shm_size` 调到 `512mb`。
+
+---
+
+## 13. 实际落地记录（2026-11-26，照「知期」同款方式迁移）
+
+> 本节是**真正执行过**的记录，与上面理想方案有差异，以本节为准。参照对象「知期」（`D:/WorkBuddy/工作台/expiry-manager`）已用同一条 SSH 通道成功迁移。
+
+### 13.1 连通 NAS 的方式（知期同款）
+- SSH 私钥：`D:/WorkBuddy/工作台/expiry-manager/migration/ssh/id_ed25519`（注释 `zhiqi-nas-deploy`），知期和 meeting-bot 共用这把钥匙。
+- 连接：`ssh -p 10000 -i <上面私钥> root@192.168.31.10`
+- NAS：极空间 Z4ProPlus，x86_64，Docker 27.3.1，Python 3.12.3，cloudflared 2026.11.1。
+- 项目落地路径：`/zspace/zsrp/meeting-bot/`（知期在同级 `/zspace/zsrp/zhiqi/`）。
+
+### 13.2 目录布局（实际）
+```
+/zspace/zsrp/meeting-bot/
+├─ python/ h5/ deploy/ requirements.txt ...   # 代码（整目录 tar 打包 scp，含未提交的 P0 改动）
+└─ deploy/
+   ├─ config/.env                 # REST 凭证（chmod 600）
+   ├─ data/config/accounts.json   # 账号真源（可写，网页管理会改）
+   ├─ data/config/settings.json   # 建会策略（可写，网页管理会改）
+   ├─ data/cards.db               # 卡密库
+   ├─ data/profiles/  data/cookies/   # 5 账号登录态 + 回灌兜底
+   └─ tunnel/
+      ├─ config.yml               # meeting-api 隧道配置（api.rikka.com.cn -> localhost:5000）
+      └─ f93ed1ef-....json        # 从本机 C:/Users/夬/.cloudflared/ 拷来的隧道凭证
+```
+
+### 13.3 关键代码修正（迁移前必须先做，否则网页管理坏掉）
+- **问题**：原 compose 把 `accounts.json` 只读(`:ro`)挂载、`settings.json` 直接 COPY 进镜像 → NAS 上网页端「账号管理/建会策略」保存会失败或重启即丢。
+- **修复**：`tencent_meeting._accounts_path()` 与 `app.py` 的 `ACCOUNTS_PATH`/`SETTINGS_PATH` 均支持环境变量覆盖（本机默认不变）；compose 注入 `ACCOUNTS_PATH=/app/data/config/accounts.json`、`SETTINGS_PATH=/app/data/config/settings.json`，并把 `./data:/app/data` 挂成可写卷。根 `.dockerignore` 排除 `h5/settings.json`。
+
+### 13.4 构建/启动/隧道（实际命令）
+```bash
+cd /zspace/zsrp/meeting-bot/deploy
+docker compose build                 # 若 registry-1.docker.io 连接被拒，先 docker pull python:3.13-slim 再重试
+docker compose up -d
+./start-tunnel.sh                    # 起 meeting-api 隧道（与知期隧道共存，各自独立）
+```
+- 隧道用**本机命名隧道凭证**（非 token）：`cloudflared tunnel --config deploy/tunnel/config.yml run`，比 token 稳。
+- `stop-tunnel.sh` 只停 meeting-api，不影响知期。
+
+### 13.5 切换（cutover）
+- **必须先停 Windows 本机的隧道**（关掉 `run_tunnel.bat` 那个窗口），否则 `api.rikka.com.cn` 在两台机器间跳。
+- Windows 的 `run_web.bat` 后端也可一并关掉。
+
+### 13.6 待办 / 已知风险
+- **登录态**：Windows 版 Chromium profile 跨平台不保证可用（§6.2）。若建会报未登录，走 §6.1 noVNC 重新登录（cookies 兜底通常能救回）。
+- **换企业账号遗留**：用户 10 月换了新腾讯企业，旧 5 个 userid（admin1783592634 等）在新企业已失效；`accounts.json` / `settings.json` 的 `discovery_operator_id` 仍是旧值。需在新企业里拿到真实 userid，到 `/admin` 网页改账号与 operator_id 后才能正常建会/发现。
+- 首次构建失败是 DNS 把 registry-1.docker.io 解析到 Facebook IP（31.13.112.9）导致；daemon 已配 `registry.zenithspace.net` 镜像，`docker pull` 重试即成功。

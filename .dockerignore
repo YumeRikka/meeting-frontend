@@ -10,6 +10,7 @@ python/.env
 python/cookies
 python/*.db
 h5/*.db
+h5/settings.json
 **/inspect_*
 **/smoke_*
 **/test_*

@@ -13,10 +13,11 @@ services:
     environment:
       - CARDS_DB=/app/data/cards.db
       - DISPLAY=:99
+      - ACCOUNTS_PATH=/app/data/config/accounts.json
+      - SETTINGS_PATH=/app/data/config/settings.json
     env_file:
       - ./config/.env
     volumes:
-      - ./config/accounts.json:/app/python/accounts.json:ro
       - ./config/.env:/app/python/.env:ro
       - ./data/profiles:/app/python/profiles
       - ./data/cookies:/app/python/cookies      # 登录态回灌兜底 JSON（login 写入、运行时读取，必须共享同一卷）

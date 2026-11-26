@@ -2,6 +2,7 @@
 python/accounts.json
 python/.env
 .env
+h5/settings.json
 deploy/config/
 deploy/data/
 

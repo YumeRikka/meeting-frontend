@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<html lang="zh-CN" data-page-node-id="eBlkHbV0ubtFK0krJ7rKlD">
+<head data-page-node-id="xiQj4GDjfbmbcniJQ4NoJ5">
+<meta charset="UTF-8" data-page-node-id="SGyth09BqZ4gfDkiD0ByzC" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" data-page-node-id="nyd68bcHGw3E1Sv5gLMUVU" />
 <title>卡密管理</title>
 <style>
   :root { --brand:#07c160; --bg:#f2f3f5; --card:#fff; --text:#1f1f1f; --muted:#888; --danger:#fa5151; --line:#e7e7e7; }
@@ -40,52 +40,158 @@
   .pager .pg { width:auto; margin:0; padding:6px 14px; font-size:13px; background:#fff; color:var(--brand); border:1px solid var(--line); border-radius:8px; font-weight:500; }
   .pager .pg:disabled { color:#bbb; border-color:#eee; background:#fafafa; cursor:default; }
   .pager .pg-info { min-width:120px; text-align:center; }
+  /* ---- 会议账号 / 策略 新增样式 ---- */
+  .badge { display:inline-block; padding:2px 8px; border-radius:6px; font-size:12px; }
+  .badge.on { background:#e8f8ee; color:var(--brand); }
+  .badge.off { background:#f2f3f5; color:var(--muted); }
+  .badge.cap { background:#eef3ff; color:#3a6df0; }
+  .badge.cap500 { background:#fff3e0; color:#e08600; }
+  .badge.src { background:#f2f3f5; color:var(--muted); }
+  .acct { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px 0; border-bottom:1px solid var(--line); }
+  .acct .meta b { font-size:14px; }
+  .acct .meta .uid { color:var(--muted); font-size:12px; }
+  .acct .acts { display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
+  .acct .acts button { width:auto; margin:0; padding:6px 10px; font-size:12px; }
+  .modal { position:fixed; inset:0; background:rgba(0,0,0,.45); display:none; align-items:center; justify-content:center; padding:16px; z-index:50; }
+  .modal.open { display:flex; }
+  .modal .box { background:#fff; border-radius:12px; width:100%; max-width:480px; max-height:88vh; overflow:auto; padding:18px; }
+  .seg { display:flex; border:1px solid var(--line); border-radius:9px; overflow:hidden; margin-top:6px; }
+  .seg button { flex:1; margin:0; border:none; border-radius:0; background:#fff; color:var(--text); font-weight:500; border-right:1px solid var(--line); font-size:14px; }
+  .seg button:last-child { border-right:none; }
+  .seg button.active { background:var(--brand); color:#fff; }
+  .qr { text-align:center; }
+  .qr img { width:200px; height:200px; object-fit:contain; background:#fff; border:1px solid var(--line); border-radius:9px; }
+  .switch { display:inline-flex; align-items:center; gap:8px; font-size:14px; }
+  .switch input { width:auto; }
+  .sync-item { display:flex; align-items:center; gap:8px; padding:8px 0; border-bottom:1px solid var(--line); font-size:14px; }
+  .hint { font-size:12px; color:var(--muted); margin-top:6px; }
+  .row2 { display:flex; gap:8px; }
+  .row2 > div { flex:1; }
 </style>
 </head>
-<body>
-<div class="wrap">
-  <div class="card">
-    <h1>生成卡密</h1>
-    <label>管理员令牌（ADMIN_TOKEN）</label>
-    <input id="token" type="password" placeholder="在 .env 中配置的 ADMIN_TOKEN" />
-    <label class="remember"><input type="checkbox" id="remember" /> 记住此密钥（下次自动填入，本机浏览器保存）</label>
-    <button class="mini ghost" id="btn-forget" style="display:none">清除记住的密钥</button>
-    <label>生成数量</label>
-    <input id="count" type="number" min="1" value="1" />
-    <label>每张可用次数（额度）</label>
-    <input id="quota" type="number" min="1" value="10" />
-    <label>有效期（天，留空=长期）</label>
-    <input id="days" type="number" min="1" placeholder="如 30" />
-    <label>备注（可选）</label>
-    <input id="note" placeholder="如：客户A-医学研讨会" />
-    <label>单次最长（分钟，默认 180=3 小时）</label>
-    <input id="max_dur" type="number" min="1" placeholder="180" />
-    <button id="btn-gen">生成</button>
-    <div class="info" id="gen-info"></div>
+<body data-page-node-id="Y8Jfsh8B7K8coCoNupA3Y7">
+<div class="wrap" data-page-node-id="0CYi6ZuGbUCu03QeKQzXtg">
+  <div class="card" data-page-node-id="aY96z79M0dxs80zV7G3Qvp">
+    <h1 data-page-node-id="1K4Ck6URE7yx2BVvh3eTqh">生成卡密</h1>
+    <label data-page-node-id="NDCDpNCs0v1I8YHiT3LEXg">管理员令牌（ADMIN_TOKEN）</label>
+    <input id="token" type="password" placeholder="在 .env 中配置的 ADMIN_TOKEN" data-page-node-id="fkzn7eFEMLOFaUoRMoKHgM" />
+    <label class="remember" data-page-node-id="UbyQG5sUHT9ctsmcVfws1j"><input type="checkbox" id="remember" data-page-node-id="LcFyPNpR3pxle48LtaYljj" /> 记住此密钥（下次自动填入，本机浏览器保存）</label>
+    <button class="mini ghost" id="btn-forget" style="display:none" data-page-node-id="CC7e2xePuTCQAb0o3ZNA6n">清除记住的密钥</button>
+    <label data-page-node-id="spDGNdhbnGf0hWUu9uLEfa">生成数量</label>
+    <input id="count" type="number" min="1" value="1" data-page-node-id="84i6ItbHrnzoIpJsoIieW7" />
+    <label data-page-node-id="fe0C8hPvUbudf4qCCKKKkD">每张可用次数（额度）</label>
+    <input id="quota" type="number" min="1" value="10" data-page-node-id="xhXlPB8xqyfXmpxLwFEM4y" />
+    <label data-page-node-id="eeDqUGP5iSFjVhdkVzFot8">有效期（天，留空=长期）</label>
+    <input id="days" type="number" min="1" placeholder="如 30" data-page-node-id="1qFPJH9a1MQ6ugKMPTDwmd" />
+    <label data-page-node-id="HR9ZkyLKGbbUbT7SW8CUnn">备注（可选）</label>
+    <input id="note" placeholder="如：客户A-医学研讨会" data-page-node-id="pVJ8ha6ialO2JU39zeHmDF" />
+    <label data-page-node-id="fxy06okAJAWCh1Ai9NJMuH">单次最长（分钟，默认 180=3 小时）</label>
+    <input id="max_dur" type="number" min="1" placeholder="180" data-page-node-id="XpFG8TGMgF8DAD03dQ6Fi6" />
+    <button id="btn-gen" data-page-node-id="nUeGkHFQoNPEbDaUZAkwKo">生成</button>
+    <div class="info" id="gen-info" data-page-node-id="aotpZz5zlYmQC9YSH3lHW8"></div>
   </div>
 
-  <div class="card hidden" id="list-card">
-    <h1>已生成卡密</h1>
-    <div class="codes" id="codes-box"></div>
-    <button class="ghost" id="btn-copy" style="border:1px solid var(--brand);">复制全部</button>
+  <div class="card" data-page-node-id="hWXEDGyXRaVosX8mRtGIA3">
+    <h1 data-page-node-id="5e1uOFrGEivBKENqSPVtsp">会议账号 <button class="mini ghost" id="btn-acct-add" style="float:right;margin:0" data-page-node-id="CKLYQrZyuKqy2NFVWHahwH">+ 新增账号</button></h1>
+    <div style="margin-bottom:10px" data-page-node-id="PaRMvFhK9PUhhgaeX1BOpK">
+      <button class="mini ghost" id="btn-sync" style="margin:0 8px 0 0" data-page-node-id="QO8IkM0BPgP6IJeefr52pY">从企业通讯录同步</button>
+      <span class="info" id="acct-summary" style="margin:0" data-page-node-id="rKDjqRPZtIOAy5bvdIgPoK"></span>
+    </div>
+    <div id="accounts-box" data-page-node-id="vH0yR28RBXbGjKqRaUEyWo"></div>
   </div>
 
-  <div class="card">
-    <h1>全部卡密（点击展开会议记录）</h1>
-    <button id="btn-list">刷新列表</button>
-    <div id="all-list"></div>
-    <div class="pager" id="cards-pager"></div>
+  <div class="card" data-page-node-id="aCqJfbtfioRnNzqYXchRQP">
+    <h1 data-page-node-id="BrJk15igRVIRsb6lXR5WMH">建会策略</h1>
+    <label data-page-node-id="eALgsFFqhXG4Qqz8jKuZ36">会议冲突预检来源</label>
+    <div class="seg" id="seg-precheck" data-page-node-id="RfabALKANy5qMzVFmvbDPq">
+      <button data-v="rest" class="active" data-page-node-id="NKUzFrdCF1DKdfatmQyI6l">REST 查询会议</button>
+      <button data-v="web" data-page-node-id="1goDB1EmelY9p5HlUdHioA">网页查询</button>
+      <button data-v="off" data-page-node-id="AAqj48aP58AoS2KmfSSOa5">不查询·直接建</button>
+    </div>
+    <div class="hint" id="precheck-hint" data-page-node-id="5xInh8hGY14pnSGNgCF7qE"></div>
+    <div class="row2" data-page-node-id="DmZj7IsovArmYmUo8oAvDL">
+      <div data-page-node-id="K2SBnEnJOZpKudpL2Fw75F"><label data-page-node-id="mn7f3FF0cmM5uNEnOfuSRC">冲突缓冲（分钟）</label><input id="conflict_buffer_min" type="number" min="0" value="30" data-page-node-id="QTeMv5YyY8FmobluJIZlxO" /></div>
+      <div data-page-node-id="yQnj8HeihQeTvXOOupHa9Y"><label data-page-node-id="6pHlBl7AISQNwxYS4DB0Bl">预检超时（秒）</label><input id="precheck_timeout" type="number" min="1" value="10" data-page-node-id="XgKLxicgXI1cos5IqHgKdj" /></div>
+    </div>
+    <label class="switch" style="margin-top:14px" data-page-node-id="uhrA2QtCewPgFHw7JJnSuc"><input type="checkbox" id="precheck_on_fail" data-page-node-id="hPFVluKhwrWccYjA5rjGHn" /> 预检失败时报错而非尽力建会</label>
+    <h1 style="margin-top:18px;font-size:15px" data-page-node-id="hyRcSqo0izjFxY4U5qmmED">企业通讯录同步</h1>
+    <label class="switch" data-page-node-id="2iZxMFS6x6QFc4UParekWn"><input type="checkbox" id="account_discovery" data-page-node-id="fPC2xmM7opNYp3MP5ZAdvf" /> 开启从企业通讯录自动发现账号</label>
+    <label data-page-node-id="UijOBOTDwV6CCgU4lbhUnc">查询账号（operator_id，需有查看企业通讯录权限）</label>
+    <input id="discovery_operator_id" placeholder="如 admin1783592634" data-page-node-id="5GkxGLuCkV1eE9uPP471fD" />
+    <label class="switch" data-page-node-id="66Tc2MnhDOnMUFQ0ZiZtAg"><input type="checkbox" id="discovery_auto_import" data-page-node-id="CGuXGwgQ7tkpMenDkrWID6" /> 同步时自动接入状态正常的账号</label>
+    <button id="btn-save-settings" data-page-node-id="TjYezCGEDkyDEHrOUIWoP4">保存策略</button>
+    <div class="info" id="settings-info" data-page-node-id="IEPS5EHj5s5hZDYK4nNq9B"></div>
   </div>
 
-  <div class="card">
-    <h1>全部会议记录</h1>
-    <button id="btn-meetings">刷新会议记录</button>
-    <div id="all-meetings"></div>
-    <div class="pager" id="meetings-pager"></div>
+  <div class="card hidden" id="list-card" data-page-node-id="7UG6eiswR3FwAsTsv9YP36">
+    <h1 data-page-node-id="GHBUbWGMbM2XDXpACPnzi9">已生成卡密</h1>
+    <div class="codes" id="codes-box" data-page-node-id="XbbS1RwA9udurTlQTRp4Aq"></div>
+    <button class="ghost" id="btn-copy" style="border:1px solid var(--brand);" data-page-node-id="GRGokwVwMO3B2RIv1bUCGJ">复制全部</button>
   </div>
 
-  <div class="card">
-    <button class="go-create" id="btn-go-create">用管理员密钥去建会 →</button>
+  <div class="card" data-page-node-id="EPJN7WCjIliKpIURaQ9pxF">
+    <h1 data-page-node-id="i8r6EDhZHdvzW3Nmis3GOA">全部卡密（点击展开会议记录）</h1>
+    <button id="btn-list" data-page-node-id="dI1tak6B4EL39cUNhkjQCo">刷新列表</button>
+    <div id="all-list" data-page-node-id="FlsH8k8vNDtYhPhEeljkjw"></div>
+    <div class="pager" id="cards-pager" data-page-node-id="X5qKfAQgi0KEKVnCBeRDUm"></div>
+  </div>
+
+  <div class="card" data-page-node-id="mtVtSoJP9o2Yh9KSjTPhBP">
+    <h1 data-page-node-id="IseG0n0PdQWPh3PUEUWZEJ">全部会议记录</h1>
+    <button id="btn-meetings" data-page-node-id="nbDBhvGLTspjgGF6AEHTWN">刷新会议记录</button>
+    <div id="all-meetings" data-page-node-id="lWWR6hhii16WYeIWUZHjFJ"></div>
+    <div class="pager" id="meetings-pager" data-page-node-id="ELwBzmCHi7lMk7qEqiSA1l"></div>
+  </div>
+
+  <div class="card" data-page-node-id="Mp7DvxYa2OD8BAVmAYb2A1">
+    <button class="go-create" id="btn-go-create" data-page-node-id="BhPldic7ziaIncHXAgqxBx">用管理员密钥去建会 →</button>
+  </div>
+</div>
+
+<!-- 账号编辑弹窗 -->
+<div class="modal" id="acct-modal" data-page-node-id="C0QbwbC7bAeHqHLeQ2Xp1C">
+  <div class="box" data-page-node-id="lVOKITvf4hwE5loixT6xof">
+    <h1 id="acct-modal-title" style="margin-bottom:12px" data-page-node-id="iHiBIdj1dc8xd0oWqY84JL">新增账号</h1>
+    <label data-page-node-id="IQqncwezbAPm7C91uxSFNL">显示名</label><input id="acct-name" placeholder="如 302 备用号" data-page-node-id="9y8CZIfUmGpITGIYx0eL0x" />
+    <label data-page-node-id="iNBHiFBFHbIBSYSPM7Z3t7">userid（腾讯会议账号 ID）</label><input id="acct-userid" placeholder="如 wemeeting8280568" data-page-node-id="FCWnCiaFOeR5x2ImfTaE1m" />
+    <label data-page-node-id="RJbvuPHnHPEwlLptLsP3Cj">登录账号（手机/邮箱）</label><input id="acct-account" placeholder="用于网页登录" data-page-node-id="Qc0d1hEMt6BzUAA5IFpTBK" />
+    <label data-page-node-id="64UcXc9ZathVOIwrCSXOtu">登录密码</label><input id="acct-password" type="password" placeholder="留空则不修改" data-page-node-id="vwtLJ6hvChjpgXdcFGihJg" />
+    <label data-page-node-id="v9glJiTB0raaqUoe0R1FAt">排序（数字越小越靠前）</label><input id="acct-order" type="number" value="999" data-page-node-id="NqL67pBmFTMhD7GI08qvWn" />
+    <label data-page-node-id="5YAEeC9UTZ3P22axFeDkBa">主持人密钥 host_key（6 位，可选）</label><input id="acct-host_key" placeholder="填了才能选 500 人会议" data-page-node-id="HDtYiNDZa1kxlOsqipZOq7" />
+    <label data-page-node-id="UoK5iEucxCqHz5atyyPccm">开会容量</label>
+    <div class="seg" id="seg-cap" data-page-node-id="gLO59gwMfPb8o2A707aayS">
+      <button data-v="300" class="active" data-page-node-id="uj7GeBouSbl5HIrN2X5Pxf">300 人</button>
+      <button data-v="500" data-page-node-id="fN6w0fATWgeyaDVj6wbgxE">500 人</button>
+    </div>
+    <div class="hint" id="cap-hint" data-page-node-id="tX9vHCdnYySZszE8LFPE0C"></div>
+    <div class="row" style="margin-top:16px" data-page-node-id="dWo21BPqtsyRixR1YrMKzg">
+      <button class="ghost" id="acct-cancel" data-page-node-id="svSTFi81zACGKbsFQh5mpM">取消</button>
+      <button id="acct-save" data-page-node-id="krmWeaQ5hgXTq184o9NEp8">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 扫码登录弹窗 -->
+<div class="modal" id="qr-modal" data-page-node-id="nf5JsOa86G3GkbD4ONxgZ3">
+  <div class="box qr" data-page-node-id="fR0ZdLtatg0AK4xWZl39xy">
+    <h1 style="margin-bottom:8px" data-page-node-id="VCB5tpjALapZmiM07vBOeg">扫码登录</h1>
+    <div id="qr-status" class="info" data-page-node-id="WvVvL5bSnzG2oza40FFkGV">正在准备…</div>
+    <div id="qr-img-wrap" data-page-node-id="bry83d9gJdOg4B8bWOSaIE"><img id="qr-img" alt="二维码" style="display:none" data-page-node-id="UWsjdbGXSmHoReObKtP4d4" /></div>
+    <div class="hint" id="qr-elapsed" data-page-node-id="CWbKCpykHzFpx0GO5oxnWV"></div>
+    <button class="ghost" id="qr-cancel" style="margin-top:14px" data-page-node-id="SW0y3XvhJIALrPWOb5L7I8">取消</button>
+  </div>
+</div>
+
+<!-- 通讯录同步弹窗 -->
+<div class="modal" id="sync-modal" data-page-node-id="D8wpMtKilQsHwDXwbSeU7G">
+  <div class="box" data-page-node-id="WeNTDTEEIFdYjEECSCRTJC">
+    <h1 style="margin-bottom:8px" data-page-node-id="SDSR4K7Gm9supFpygmGh6b">从企业通讯录同步</h1>
+    <div class="info" id="sync-info" data-page-node-id="LJCwrVMjXP3U4ZzCZg9XiK">正在拉取企业账号…</div>
+    <div id="sync-list" style="max-height:50vh;overflow:auto" data-page-node-id="RaD46Ada9JE9d7LSOD7NVa"></div>
+    <div class="row" style="margin-top:14px" data-page-node-id="iV4NsfDZMY6XBOHUaJQ1VP">
+      <button class="ghost" id="sync-cancel" data-page-node-id="HNBSDTWbMkf35kCu8EPCfP">取消</button>
+      <button id="sync-import" data-page-node-id="bQoiFt5iwTqx1yBp4SOAmA">导入选中</button>
+    </div>
   </div>
 </div>
 
@@ -302,6 +408,258 @@ $("btn-go-create").onclick = () => {
   localStorage.setItem(LS_PREFILL, token);  // 共享给用户端预填（不进 URL）
   window.location.href = (API_BASE || "") + "/?from=admin";
 };
+
+// ============================================================
+// 会议账号 / 建会策略（新增）
+// ============================================================
+let _keepHostKey = false;
+let _curTask = null;
+let _pollTimer = null;
+
+function authGet(path){
+  return fetch(API_BASE + path + (path.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(getToken()),
+    { method:"GET", headers:{"Content-Type":"text/plain"} }).then(r => r.json());
+}
+function authPost(path, body){
+  return fetch(API_BASE + path,
+    { method:"POST", headers:{"Content-Type":"text/plain"},
+      body: JSON.stringify(Object.assign({token:getToken()}, body || {})) }).then(r => r.json());
+}
+function esc(s){ return String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function setSeg(id, val){
+  document.querySelectorAll(`#${id} button`).forEach(b => b.classList.toggle("active", b.dataset.v === val));
+}
+function getSeg(id){
+  const b = document.querySelector(`#${id} button.active`);
+  return b ? b.dataset.v : null;
+}
+
+// ---------- 账号列表 ----------
+async function loadAccounts(){
+  const token = getToken();
+  if (!token) return;
+  const d = await authGet("/api/admin/accounts");
+  if (!d.ok){ $("acct-summary").innerHTML = `<span class="bad">令牌错误</span>`; return; }
+  const box = $("accounts-box");
+  if (!d.accounts.length){
+    box.innerHTML = `<div class="info">暂无账号，点「+ 新增账号」或「从企业通讯录同步」。</div>`;
+  } else {
+    box.innerHTML = d.accounts.map(a => {
+      const en = a.enabled ? '<span class="badge on">已启用</span>' : '<span class="badge off">已停用</span>';
+      const cap = a.capacity === 500 ? '<span class="badge cap500">500人·含密钥</span>' : '<span class="badge cap">300人</span>';
+      const src = a.source === "discovered" ? '<span class="badge src">通讯录</span>' : "";
+      return `<div class="acct">
+        <div class="meta"><b>${esc(a.name)}</b> ${en} ${cap} ${src}<br><span class="uid">${esc(a.userid)} ${a.has_password ? "" : "· 无密码"}</span></div>
+        <div class="acts">
+          <button data-act="qr" data-uid="${esc(a.userid)}">扫码登录</button>
+          <button data-act="pw" data-uid="${esc(a.userid)}">密码登录</button>
+          <button data-act="verify" data-uid="${esc(a.userid)}">验证</button>
+          <button data-act="edit" data-uid="${esc(a.userid)}">编辑</button>
+          <button data-act="toggle" data-uid="${esc(a.userid)}">${a.enabled ? "停用" : "启用"}</button>
+        </div>
+      </div>`;
+    }).join("");
+    box.querySelectorAll("button[data-act]").forEach(b => {
+      b.onclick = () => {
+        const uid = b.dataset.uid, act = b.dataset.act;
+        if (act === "qr") startLogin(uid, "qr");
+        else if (act === "pw") startLogin(uid, "password");
+        else if (act === "verify") verifyAcct(uid);
+        else if (act === "edit") openAcctModal(uid);
+        else if (act === "toggle") toggleAcct(uid);
+      };
+    });
+  }
+  $("acct-summary").innerHTML = `${d.enabled} 个已启用 · 共 ${d.total} 个`;
+}
+
+// ---------- 账号编辑 ----------
+let _editing = null;
+async function openAcctModal(uid){
+  _editing = uid || null;
+  const d = uid ? (await authGet("/api/admin/accounts")).accounts.find(a => a.userid === uid) : null;
+  _keepHostKey = !!(d && d.has_host_key);
+  $("acct-modal-title").textContent = uid ? "编辑账号" : "新增账号";
+  $("acct-name").value = d ? d.name : "";
+  $("acct-userid").value = d ? d.userid : "";
+  $("acct-userid").disabled = !!uid;
+  $("acct-account").value = d ? d.account : "";
+  $("acct-password").value = "";
+  $("acct-order").value = d ? d.order : 999;
+  $("acct-host_key").value = _keepHostKey ? "******" : "";
+  setSeg("seg-cap", d ? String(d.capacity) : "300");
+  refreshCap();
+  $("acct-modal").classList.add("open");
+}
+function refreshCap(){
+  const v = $("acct-host_key").value.trim();
+  const r500 = document.querySelector('#seg-cap button[data-v="500"]');
+  const valid = _keepHostKey || /^\d{6}$/.test(v);
+  r500.disabled = !valid;
+  if (!valid && getSeg("seg-cap") === "500") setSeg("seg-cap", "300");
+  $("cap-hint").textContent = valid ? "" : "需先填写 6 位 host_key 才能选 500 人会议";
+}
+async function saveAcct(){
+  const token = getToken();
+  if (!token){ alert("请先填写管理员密钥"); return; }
+  const userid = (_editing || $("acct-userid").value.trim());
+  if (!userid){ alert("请填写 userid"); return; }
+  const cap = parseInt(getSeg("seg-cap"), 10);
+  const hkv = $("acct-host_key").value.trim();
+  let host_key = "";
+  if (_keepHostKey || hkv === "******") host_key = "";   // 保持原值
+  else host_key = hkv;
+  const body = {
+    userid,
+    name: $("acct-name").value.trim(),
+    account: $("acct-account").value.trim(),
+    password: $("acct-password").value,
+    order: parseInt($("acct-order").value || 999, 10),
+    capacity: cap,
+    host_key,
+  };
+  const d = await authPost("/api/admin/accounts", body);
+  if (!d.ok){ alert("保存失败：" + (d.reason || "") + (d.detail ? " " + d.detail : "")); return; }
+  $("acct-modal").classList.remove("open");
+  loadAccounts();
+}
+async function toggleAcct(uid){
+  const d = await authPost("/api/admin/account/toggle", { userid: uid });
+  if (!d.ok) alert("操作失败：" + (d.reason || ""));
+  loadAccounts();
+}
+
+// ---------- 登录任务（扫码 / 密码）----------
+async function startLogin(uid, mode){
+  const d = await authPost("/api/admin/accounts/login/start", { userid: uid, mode });
+  if (!d.ok){ alert("发起登录失败：" + (d.reason || "") + (d.detail ? " " + d.detail : "")); return; }
+  _curTask = d.task_id;
+  $("qr-status").textContent = "等待二维码…";
+  $("qr-img").style.display = "none";
+  $("qr-modal").classList.add("open");
+  pollLogin(d.task_id);
+}
+function pollLogin(task_id){
+  clearInterval(_pollTimer);
+  _pollTimer = setInterval(async () => {
+    const d = await authGet("/api/admin/accounts/login/status?task=" + encodeURIComponent(task_id));
+    if (!d.ok){ clearInterval(_pollTimer); $("qr-status").innerHTML = `<span class="bad">查询失败</span>`; return; }
+    $("qr-status").textContent = d.message || d.status;
+    if (d.qr){ $("qr-img").src = "data:image/png;base64," + d.qr; $("qr-img").style.display = "block"; }
+    const el = d.elapsed || 0;
+    $("qr-elapsed").textContent = "已用时 " + Math.floor(el / 60) + " 分 " + (el % 60) + " 秒";
+    if (d.done){
+      clearInterval(_pollTimer);
+      if (d.status === "success"){ $("qr-status").innerHTML = `<span class="ok">登录成功 ✓</span>`; setTimeout(() => { $("qr-modal").classList.remove("open"); loadAccounts(); }, 1200); }
+      else if (d.status === "cancelled"){ $("qr-status").innerHTML = `<span class="bad">已取消</span>`; setTimeout(() => $("qr-modal").classList.remove("open"), 800); }
+      else { $("qr-status").innerHTML = `<span class="bad">失败：${esc(d.message)}</span>`; }
+    }
+  }, 2000);
+}
+async function verifyAcct(uid){
+  const d = await authPost("/api/admin/accounts/verify", { userid: uid });
+  if (!d.ok){ alert("验证失败：" + (d.reason || "") + (d.detail ? " " + d.detail : "")); return; }
+  alert(d.logged_in ? "该账号登录态有效 ✓" : "该账号登录态已失效，请重新登录");
+  loadAccounts();
+}
+
+// ---------- 企业通讯录同步 ----------
+async function openSync(){
+  $("sync-info").textContent = "正在拉取企业账号…";
+  $("sync-list").innerHTML = "";
+  $("sync-modal").classList.add("open");
+  const d = await authPost("/api/admin/accounts/discover", {});
+  if (!d.ok){ $("sync-info").innerHTML = `<span class="bad">发现失败：${esc(d.reason)} ${esc(d.detail || "")}</span>`; return; }
+  if (!d.users.length){ $("sync-info").textContent = "通讯录中没有可导入的账号。"; return; }
+  const existN = d.users.filter(u => u.exists).length;
+  $("sync-info").textContent = `共 ${d.users.length} 个账号，勾选要接入的（其中 ${existN} 个已存在，将自动跳过）：`;
+  $("sync-list").innerHTML = d.users.map((u, i) => `
+    <label class="sync-item">
+      <input type="checkbox" data-i="${i}" ${u.exists ? "checked disabled" : ""} />
+      <span><b>${esc(u.name || u.userid)}</b>
+        <span style="color:#888;font-size:12px">${esc(u.userid)}</span>
+        ${u.exists ? '<span class="badge src">已存在</span>' : ''}
+        ${u.phone ? `<span style="color:#888;font-size:12px">${esc(u.phone)}</span>` : ''}</span>
+    </label>`).join("");
+  window._syncUsers = d.users;
+}
+async function importSync(){
+  if (!window._syncUsers) return;
+  const picks = window._syncUsers.filter((u, i) => {
+    const cb = document.querySelector(`#sync-list input[data-i="${i}"]`);
+    return cb && cb.checked && !u.exists;
+  });
+  if (!picks.length){ alert("请勾选要导入的账号"); return; }
+  const d = await authPost("/api/admin/accounts/import", { users: picks });
+  if (!d.ok){ alert("导入失败：" + (d.reason || "") + (d.detail ? " " + d.detail : "")); return; }
+  $("sync-modal").classList.remove("open");
+  loadAccounts();
+  alert(`已导入 ${d.added} 个新账号`);
+}
+
+// ---------- 建会策略 ----------
+async function loadSettings(){
+  const token = getToken(); if (!token) return;
+  const d = await authGet("/api/admin/settings");
+  if (!d.ok) return;
+  const s = d.settings;
+  setSeg("seg-precheck", s.precheck_source);
+  $("conflict_buffer_min").value = s.conflict_buffer_min;
+  $("precheck_timeout").value = s.precheck_timeout;
+  $("precheck_on_fail").checked = s.precheck_on_fail === "abort";
+  $("account_discovery").checked = s.account_discovery === "api";
+  $("discovery_operator_id").value = s.discovery_operator_id || "";
+  $("discovery_auto_import").checked = !!s.discovery_auto_import;
+  updatePrecheckHint();
+}
+function updatePrecheckHint(){
+  const v = getSeg("seg-precheck");
+  const map = {
+    rest: "默认：调开放平台接口查各账号已有会议，跳过冲突账号（需 IP 白名单）。",
+    web: "用网页抓取会议列表（可选，后续再做）。",
+    off: "完全不查询，按账号顺序直接尝试创建；最快，真实冲突由腾讯侧兜底。",
+  };
+  $("precheck-hint").textContent = map[v] || "";
+}
+async function saveSettings(){
+  const token = getToken(); if (!token){ alert("请先填写管理员密钥"); return; }
+  const body = {
+    precheck_source: getSeg("seg-precheck"),
+    conflict_buffer_min: parseInt($("conflict_buffer_min").value || 30, 10),
+    precheck_timeout: parseInt($("precheck_timeout").value || 10, 10),
+    precheck_on_fail: $("precheck_on_fail").checked ? "abort" : "fallthrough",
+    account_discovery: $("account_discovery").checked ? "api" : "off",
+    discovery_operator_id: $("discovery_operator_id").value.trim(),
+    discovery_auto_import: $("discovery_auto_import").checked,
+  };
+  const d = await authPost("/api/admin/settings", body);
+  if (!d.ok){ $("settings-info").innerHTML = `<span class="bad">保存失败：${esc(d.reason)}</span>`; return; }
+  $("settings-info").innerHTML = `<span class="ok">已保存 ✓</span>`;
+  setTimeout(() => $("settings-info").textContent = "", 1500);
+}
+
+// ---------- 事件绑定 ----------
+$("btn-acct-add").onclick = () => openAcctModal(null);
+$("btn-sync").onclick = openSync;
+$("acct-cancel").onclick = () => $("acct-modal").classList.remove("open");
+$("acct-save").onclick = saveAcct;
+$("acct-host_key").addEventListener("input", () => { if ($("acct-host_key").value.trim() !== "******") _keepHostKey = false; refreshCap(); });
+document.querySelectorAll("#seg-cap button").forEach(b => b.onclick = () => setSeg("seg-cap", b.dataset.v));
+document.querySelectorAll("#seg-precheck button").forEach(b => b.onclick = () => { setSeg("seg-precheck", b.dataset.v); updatePrecheckHint(); });
+$("qr-cancel").onclick = () => { clearInterval(_pollTimer); $("qr-modal").classList.remove("open"); if (_curTask) authPost("/api/admin/accounts/login/cancel", { task: _curTask }); };
+$("sync-cancel").onclick = () => $("sync-modal").classList.remove("open");
+$("sync-import").onclick = importSync;
+$("btn-save-settings").onclick = saveSettings;
+// 令牌输入后自动加载账号与策略
+$("token").addEventListener("input", () => {
+  const t = getToken();
+  if (t.length >= 6){ clearTimeout(_tokenTimer); _tokenTimer = setTimeout(() => { loadAccounts(); loadSettings(); }, 600); }
+});
+// 已记住令牌时补充加载账号/策略
+(function(){
+  const saved = localStorage.getItem(LS_ADMIN);
+  if (saved){ loadAccounts(); loadSettings(); }
+})();
 </script>
 </body>
 </html>

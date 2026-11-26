@@ -13,11 +13,13 @@
 
 import os
 import sys
+import re
 import logging
 import time
 import threading
 import uuid
 import json
+import shutil
 from pathlib import Path
 
 from flask import Flask, request, jsonify, send_from_directory
@@ -28,6 +30,7 @@ sys.path.insert(0, str(PY))
 
 import cards
 import tencent_meeting as tm
+import login_task
 import parse_meeting
 from dotenv import load_dotenv
 
@@ -523,6 +526,312 @@ def user_meetings():
         return _err("not_found")
     rows = cards.list_meetings(code)
     return jsonify({"ok": True, "meetings": rows})
+
+
+# ---------- 账号 / 策略 配置（accounts.json / settings.json）----------
+# 容器部署时可指向挂载的可写数据卷（网页端账号/策略管理需写这两个文件）；本机默认仍读原位置。
+ACCOUNTS_PATH = Path(os.getenv("ACCOUNTS_PATH")) if os.getenv("ACCOUNTS_PATH") else (PY / "accounts.json")
+SETTINGS_PATH = Path(os.getenv("SETTINGS_PATH")) if os.getenv("SETTINGS_PATH") else (BASE / "settings.json")
+
+
+def _read_json(path, default):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return default
+
+
+def _write_json(path, data):
+    """原子写：先写 .tmp 再 rename，避免半截文件。"""
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    shutil.move(str(tmp), str(path))
+
+
+def _reload_accounts():
+    try:
+        tm.get_account_map(reload=True)
+    except Exception:
+        pass
+
+
+# ---------- 管理员：会议账号管理 ----------
+@app.route("/api/admin/accounts", methods=["GET", "OPTIONS"])
+def admin_accounts_list():
+    if request.method == "OPTIONS":
+        return "", 204
+    if not _admin_ok():
+        return _err("forbidden", status=403)
+    data = _read_json(ACCOUNTS_PATH, {"accounts": []})
+    out = []
+    for a in data.get("accounts", []):
+        out.append({
+            "name": a.get("name", ""),
+            "userid": a.get("userid", ""),
+            "account": a.get("account", ""),
+            "enabled": a.get("enabled", True),
+            "order": a.get("order", 999),
+            "capacity": int(a.get("capacity", 300) or 300),
+            "has_host_key": bool(a.get("host_key")),
+            "has_password": bool(a.get("password")),
+            "source": a.get("source", "manual"),
+            "phone": a.get("phone", ""),
+        })
+    enabled = sum(1 for a in out if a["enabled"])
+    return jsonify({"ok": True, "accounts": out, "enabled": enabled, "total": len(out)})
+
+
+@app.route("/api/admin/accounts", methods=["POST", "OPTIONS"])
+def admin_accounts_upsert():
+    if request.method == "OPTIONS":
+        return "", 204
+    if not _admin_ok():
+        return _err("forbidden", status=403)
+    d = _json()
+    userid = (d.get("userid") or "").strip()
+    if not userid:
+        return _err("invalid_params", detail="userid 必填")
+    capacity = int(d.get("capacity", 300) or 300)
+    host_key = (d.get("host_key") or "").strip()
+    if capacity not in (300, 500):
+        return _err("invalid_params", detail="capacity 只能是 300 或 500")
+    if capacity == 500 and not host_key:
+        return _err("invalid_params", detail="设为 500 人会议需先填写主持人密钥(host_key)")
+    if host_key and not re.fullmatch(r"\d{6}", host_key):
+        return _err("invalid_params", detail="host_key 应为 6 位数字")
+    data = _read_json(ACCOUNTS_PATH, {"accounts": []})
+    accs = data.setdefault("accounts", [])
+    rec = next((a for a in accs if a.get("userid") == userid), None)
+    if rec is None:
+        rec = {"userid": userid, "source": "manual"}
+        accs.append(rec)
+    rec["name"] = d.get("name", rec.get("name", ""))
+    rec["account"] = d.get("account", rec.get("account", ""))
+    if d.get("password") not in (None, ""):
+        rec["password"] = d["password"]
+    rec["enabled"] = d.get("enabled", rec.get("enabled", True))
+    rec["order"] = int(d.get("order", rec.get("order", 999)) or 999)
+    rec["capacity"] = capacity
+    rec["host_key"] = host_key
+    if d.get("phone") is not None:
+        rec["phone"] = d.get("phone", "")
+    if d.get("email") is not None:
+        rec["email"] = d.get("email", "")
+    if d.get("uuid") is not None:
+        rec["uuid"] = d.get("uuid", "")
+    _write_json(ACCOUNTS_PATH, data)
+    _reload_accounts()
+    logger.info("[admin] 账号 %s 已保存（capacity=%s, has_host_key=%s）", userid, capacity, bool(host_key))
+    return jsonify({"ok": True, "account": {"userid": userid, "capacity": capacity, "has_host_key": bool(host_key)}})
+
+
+@app.route("/api/admin/account/delete", methods=["POST", "OPTIONS"])
+def admin_account_delete():
+    if request.method == "OPTIONS":
+        return "", 204
+    if not _admin_ok():
+        return _err("forbidden", status=403)
+    d = _json()
+    userid = (d.get("userid") or "").strip()
+    if not userid:
+        return _err("invalid_params")
+    data = _read_json(ACCOUNTS_PATH, {"accounts": []})
+    before = len(data.get("accounts", []))
+    data["accounts"] = [a for a in data.get("accounts", []) if a.get("userid") != userid]
+    if len(data["accounts"]) == before:
+        return _err("not_found", detail="账号不存在")
+    _write_json(ACCOUNTS_PATH, data)
+    _reload_accounts()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/admin/account/toggle", methods=["POST", "OPTIONS"])
+def admin_account_toggle():
+    if request.method == "OPTIONS":
+        return "", 204
+    if not _admin_ok():
+        return _err("forbidden", status=403)
+    d = _json()
+    userid = (d.get("userid") or "").strip()
+    if not userid:
+        return _err("invalid_params")
+    data = _read_json(ACCOUNTS_PATH, {"accounts": []})
+    rec = next((a for a in data.get("accounts", []) if a.get("userid") == userid), None)
+    if not rec:
+        return _err("not_found")
+    rec["enabled"] = not rec.get("enabled", True)
+    _write_json(ACCOUNTS_PATH, data)
+    _reload_accounts()
+    return jsonify({"ok": True, "enabled": rec["enabled"]})
+
+
+# ---------- 管理员：建会策略 ----------
+@app.route("/api/admin/settings", methods=["GET", "OPTIONS"])
+def admin_settings_get():
+    if request.method == "OPTIONS":
+        return "", 204
+    if not _admin_ok():
+        return _err("forbidden", status=403)
+    data = _read_json(SETTINGS_PATH, {})
+    defaults = {
+        "precheck_source": "rest", "precheck_timeout": 10, "conflict_buffer_min": 30,
+        "precheck_on_fail": "fallthrough", "account_discovery": "api",
+        "discovery_operator_id": "", "discovery_auto_import": False,
+    }
+    defaults.update(data)
+    return jsonify({"ok": True, "settings": defaults})
+
+
+@app.route("/api/admin/settings", methods=["POST", "OPTIONS"])
+def admin_settings_post():
+    if request.method == "OPTIONS":
+        return "", 204
+    if not _admin_ok():
+        return _err("forbidden", status=403)
+    d = _json()
+    data = _read_json(SETTINGS_PATH, {})
+    for k in ["precheck_source", "precheck_timeout", "conflict_buffer_min",
+              "precheck_on_fail", "account_discovery", "discovery_operator_id",
+              "discovery_auto_import"]:
+        if k in d:
+            data[k] = d[k]
+    _write_json(SETTINGS_PATH, data)
+    return jsonify({"ok": True, "settings": data})
+
+
+# ---------- 管理员：登录任务（扫码 / 密码）----------
+@app.route("/api/admin/accounts/login/start", methods=["POST", "OPTIONS"])
+def admin_login_start():
+    if request.method == "OPTIONS":
+        return "", 204
+    if not _admin_ok():
+        return _err("forbidden", status=403)
+    d = _json()
+    userid = (d.get("userid") or "").strip()
+    mode = (d.get("mode") or "qr")
+    if mode not in ("qr", "password"):
+        mode = "qr"
+    if not userid:
+        return _err("invalid_params")
+    tid, err = login_task.start_login(userid, mode)
+    if err:
+        return _err("busy", status=409, detail=err)
+    return jsonify({"ok": True, "task_id": tid})
+
+
+@app.route("/api/admin/accounts/login/status", methods=["GET"])
+def admin_login_status():
+    if not _admin_ok():
+        return _err("forbidden", status=403)
+    tid = (request.args.get("task") or "").strip()
+    s = login_task.get_status(tid)
+    if not s:
+        return _err("not_found", status=404)
+    return jsonify({"ok": True, **s})
+
+
+@app.route("/api/admin/accounts/login/cancel", methods=["POST", "OPTIONS"])
+def admin_login_cancel():
+    if request.method == "OPTIONS":
+        return "", 204
+    if not _admin_ok():
+        return _err("forbidden", status=403)
+    d = _json()
+    tid = (d.get("task") or "").strip()
+    ok = login_task.cancel_login(tid)
+    return jsonify({"ok": ok})
+
+
+@app.route("/api/admin/accounts/verify", methods=["POST", "OPTIONS"])
+def admin_login_verify():
+    if request.method == "OPTIONS":
+        return "", 204
+    if not _admin_ok():
+        return _err("forbidden", status=403)
+    d = _json()
+    userid = (d.get("userid") or "").strip()
+    if not userid:
+        return _err("invalid_params")
+    try:
+        ok = tm.check_login_status(userid)
+    except Exception as e:
+        return _err("verify_failed", detail=str(e))
+    return jsonify({"ok": True, "logged_in": bool(ok)})
+
+
+# ---------- 管理员：企业通讯录自动发现 ----------
+@app.route("/api/admin/accounts/discover", methods=["POST", "OPTIONS"])
+def admin_discover():
+    if request.method == "OPTIONS":
+        return "", 204
+    if not _admin_ok():
+        return _err("forbidden", status=403)
+    data = _read_json(SETTINGS_PATH, {})
+    operator_id = (data.get("discovery_operator_id") or "").strip()
+    if not operator_id:
+        return _err("invalid_params",
+                    detail="未配置 discovery_operator_id（需有『查看企业通讯录』权限的 userid）")
+    try:
+        users = tm.list_corp_users(operator_id)
+    except Exception as e:
+        return _err("discover_failed", detail=str(e))
+    amap = tm.get_account_map()
+    for u in users:
+        u["exists"] = u["userid"] in amap
+    return jsonify({"ok": True, "users": users})
+
+
+@app.route("/api/admin/accounts/import", methods=["POST", "OPTIONS"])
+def admin_import():
+    if request.method == "OPTIONS":
+        return "", 204
+    if not _admin_ok():
+        return _err("forbidden", status=403)
+    d = _json()
+    picks = d.get("users") or []
+    if not isinstance(picks, list) or not picks:
+        return _err("invalid_params", detail="users 为空")
+    data = _read_json(ACCOUNTS_PATH, {"accounts": []})
+    accs = data.setdefault("accounts", [])
+    added = 0
+    for u in picks:
+        uid = (u.get("userid") or "").strip()
+        if not uid:
+            continue
+        rec = next((a for a in accs if a.get("userid") == uid), None)
+        if rec is None:
+            accs.append({
+                "userid": uid,
+                "name": u.get("name") or uid,
+                "account": u.get("phone") or "",
+                "password": "",
+                "enabled": True,
+                "order": 999,
+                "capacity": 300,
+                "host_key": "",
+                "source": "discovered",
+                "phone": u.get("phone") or "",
+                "uuid": u.get("uuid") or "",
+                "email": u.get("email") or "",
+            })
+            added += 1
+        else:
+            # 幂等：已存在只补字段，不覆盖密码/host_key/capacity/enabled
+            if u.get("name"):
+                rec["name"] = u["name"]
+            if u.get("phone"):
+                rec["phone"] = u["phone"]
+            if u.get("uuid"):
+                rec["uuid"] = u["uuid"]
+            if u.get("email"):
+                rec["email"] = u["email"]
+            rec["source"] = "discovered"
+    _write_json(ACCOUNTS_PATH, data)
+    _reload_accounts()
+    logger.info("[admin] 通讯录导入：新增 %d 个账号", added)
+    return jsonify({"ok": True, "added": added})
 
 
 # ---------- 静态前端 ----------
