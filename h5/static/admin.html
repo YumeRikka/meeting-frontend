@@ -3,7 +3,7 @@
 <head data-page-node-id="xiQj4GDjfbmbcniJQ4NoJ5">
 <meta charset="UTF-8" data-page-node-id="SGyth09BqZ4gfDkiD0ByzC" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" data-page-node-id="nyd68bcHGw3E1Sv5gLMUVU" />
-<title>卡密管理 · v2.3.0</title>
+<title>卡密管理 · v2.3.1</title>
 <style>
   :root { --brand:#07c160; --bg:#f2f3f5; --card:#fff; --text:#1f1f1f; --muted:#888; --danger:#fa5151; --line:#e7e7e7; }
   * { box-sizing: border-box; }
@@ -87,8 +87,8 @@
 <body data-page-node-id="Y8Jfsh8B7K8coCoNupA3Y7">
 <div class="wrap" data-page-node-id="0CYi6ZuGbUCu03QeKQzXtg">
   <div class="version-bar" id="version-bar" data-version="2.3.0" title="当前后台页面版本，改版后会更新；如果看不到新功能，请强制刷新（Ctrl+F5）">
-    <b>卡密管理后台 · v2.3.0</b>
-    <span class="vnote">2026-12-02 更新<br>网页直接填 API 凭证</span>
+    <b>卡密管理后台 · v2.3.1</b>
+    <span class="vnote">2026-12-02 更新<br>凭证修复：真校验+保存反馈</span>
   </div>
   <div class="card" data-page-node-id="aY96z79M0dxs80zV7G3Qvp">
     <h1 data-page-node-id="1K4Ck6URE7yx2BVvh3eTqh">生成卡密</h1>
@@ -763,7 +763,8 @@ async function loadCredentials(){
   catch(e){ $("cred-state").textContent = "读取失败"; return; }
   if (!d.ok){ $("cred-state").textContent = "令牌错误"; return; }
   const c = d.credentials || {}, cfg = d.configured || {};
-  CRED_KEYS.forEach(k => { $("cred-" + k).value = c[k] || ""; $("cred-" + k).placeholder = cfg[k] ? (c[k] + "（已配置，留空不改）") : "未配置"; });
+  // 输入框一律留空，脱敏值只放 placeholder，避免用户把 357****87 当成真值误存
+  CRED_KEYS.forEach(k => { $("cred-" + k).value = ""; $("cred-" + k).placeholder = cfg[k] ? (c[k] + "（已配置，留空不改）") : "未配置"; });
   const all = ["APPID","SDKID","SECRET_ID","SECRET_KEY"].every(k => cfg[k]);
   $("cred-state").textContent = all ? "已配置 ✓" : "未配置全";
   $("cred-state").className = "badge " + (all ? "on" : "off");
@@ -783,8 +784,11 @@ async function saveCredentials(){
   $("cred-info").textContent = "保存中…";
   const d = await authPost("/api/admin/credentials", body);
   if (!d.ok){ $("cred-info").innerHTML = `<span class="bad">保存失败：${esc(d.reason || "")}</span>`; toast("保存失败", "bad"); return; }
-  $("cred-info").innerHTML = `<span class="ok">已保存并立即生效 ✓（无需重启）</span>`;
-  toast("凭证已保存并生效", "ok");
+  const savedTxt = (d.saved && d.saved.length) ? ("已存：" + d.saved.join("、")) : "本次无新字段写入";
+  const skipTxt = (d.skipped_masked && d.skipped_masked.length)
+    ? "<br><span class='bad'>已忽略：" + d.skipped_masked.join("、") + "（这些是脱敏回显值，请填完整新值）</span>" : "";
+  $("cred-info").innerHTML = `<span class="ok">已保存并立即生效 ✓（${esc(d.source === "json" ? "网页凭证文件" : "后端 .env")}）</span><br><span class="sub">${esc(savedTxt)}</span>${skipTxt}`;
+  toast(d.saved && d.saved.length ? "凭证已保存并生效" : "无新字段写入", d.saved && d.saved.length ? "ok" : "bad");
   loadCredentials();
 }
 async function testCredentials(){

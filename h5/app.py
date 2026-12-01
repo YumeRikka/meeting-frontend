@@ -855,14 +855,21 @@ def admin_credentials_get():
     creds = tm.read_credentials()
     masked = {k: _mask(v) for k, v in creds.items()}
     configured = {k: bool(v) for k, v in creds.items()}
-    # 诊断：告诉用户凭证来自 json 还是 .env，以及四个文件/路径的真实位置
+    # 诊断：凭证来源必须看 json 里是否真有值，不能只看文件是否存在（空 {} 会误导）
     jp = os.getenv("CREDENTIALS_PATH") or str(PY / "credentials.json")
     ep = str(PY / ".env")
+    has_json_creds = False
+    if Path(jp).exists():
+        try:
+            jd = _read_json(Path(jp), {})
+            has_json_creds = any(str(jd.get(k, "")).strip() for k in ("APPID", "SDKID", "SECRET_ID", "SECRET_KEY"))
+        except Exception:
+            has_json_creds = False
     return jsonify({
         "ok": True,
         "credentials": masked,
         "configured": configured,
-        "source": "json" if Path(jp).exists() else "env",
+        "source": "json" if has_json_creds else "env",
         "paths": {"credentials_json": jp, "env": ep},
     })
 
@@ -875,23 +882,32 @@ def admin_credentials_post():
         return _err("forbidden", status=403)
     d = _json()
     keys = ("APPID", "SDKID", "SECRET_ID", "SECRET_KEY", "HOST_KEY")
-    # 先读现有值，只覆盖本次明确传入且非空的字段（空字符串表示不改，前端传 __CLEAR__ 才是清空）
+    # 只覆盖本次明确传入、非空、且不含 * 的字段（脱敏回显值不写回）
     data = _read_json(CREDENTIALS_PATH, {})
+    saved = []
+    skipped_masked = []
     for k in keys:
         if k in d:
             v = str(d.get(k) or "").strip()
             if v == "__CLEAR__":
                 data[k] = ""
+                saved.append(k + "(清空)")
             elif v:
-                # 前端可能回显脱敏值（含 *），不能把脱敏值写回去
                 if "*" not in v:
                     data[k] = v
+                    saved.append(k)
+                else:
+                    skipped_masked.append(k)
     _write_json(CREDENTIALS_PATH, data)
     creds = tm.reload_credentials()  # 立即生效，无需重启
-    logger.info("[admin] API 凭证已更新（来源=%s）APPID=%s SDKID=%s SECRET_ID=%s",
-                "json", _mask(creds.get("APPID")), _mask(creds.get("SDKID")), _mask(creds.get("SECRET_ID")))
+    has_json = any(str(data.get(k, "")).strip() for k in ("APPID", "SDKID", "SECRET_ID", "SECRET_KEY"))
+    logger.info("[admin] API 凭证保存：字段=%s 忽略脱敏=%s 生效来源=%s APPID=%s",
+                saved, skipped_masked, "json" if has_json else "env", _mask(creds.get("APPID")))
     return jsonify({
         "ok": True,
+        "saved": saved,
+        "skipped_masked": skipped_masked,
+        "source": "json" if has_json else "env",
         "credentials": {k: _mask(v) for k, v in creds.items()},
         "configured": {k: bool(v) for k, v in creds.items()},
     })
@@ -911,8 +927,12 @@ def admin_credentials_test():
     if not uid:
         return jsonify({"ok": False, "reason": "no_account", "detail": "请先在「会议账号」里配置至少一个 userid"})
     try:
-        tm.get_meetings(uid)
-        return jsonify({"ok": True, "detail": "凭证有效，成功调用腾讯会议接口", "test_userid": uid})
+        # 必须直接用 _request（遇错误码会抛异常），不能用 get_meetings——后者把错误吞掉当成「0 场会议」，
+        # 会导致白名单未加/凭证错误时误报「凭证有效」。
+        tm._request("GET", f"/v1/meetings?userid={uid}&instanceid=1&page_size=1", "")
+        return jsonify({"ok": True, "detail": "凭证有效，成功调用腾讯会议接口", "test_userid": uid,
+                        "source": "json" if any(str(_read_json(CREDENTIALS_PATH, {}).get(k, "")).strip()
+                                                for k in ("APPID", "SDKID", "SECRET_ID", "SECRET_KEY")) else "env"})
     except Exception as e:
         return jsonify({"ok": False, "reason": "api_error", "detail": str(e)[:300], "test_userid": uid})
 
