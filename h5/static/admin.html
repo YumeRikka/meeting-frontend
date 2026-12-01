@@ -220,7 +220,16 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-const API_BASE = (window.API_BASE || "").replace(/\/+$/, "");
+// 后端 API 基地址：显式注入优先；否则按当前域名自动判断。
+// 静态站（meet.rikka.com.cn / GitHub Pages / 本地文件）本身没有后端，API 必须走 api.rikka.com.cn；
+// 后端自己托管页面（api.rikka.com.cn）或本地开发服务器时保持同源。
+function detectApiBase(){
+  if (window.API_BASE) return String(window.API_BASE).replace(/\/+$/, "");
+  const h = location.hostname;
+  if (h === "api.rikka.com.cn" || h === "localhost" || h === "127.0.0.1") return "";
+  return "https://api.rikka.com.cn";
+}
+const API_BASE = detectApiBase();
 const api = (path, body, isGet) => fetch(API_BASE + path, {
   method: isGet ? "GET" : "POST",
   headers: { "Content-Type": "text/plain" },
@@ -259,7 +268,14 @@ async function bindToken(){
   try{
     const r = await fetch(API_BASE + "/api/admin/settings?token=" + encodeURIComponent(token),
       { method:"GET", headers:{ "Content-Type":"text/plain" } });
-    const d = await r.json();
+    let d;
+    try { d = await r.json(); }
+    catch {
+      state.className = "bind-state bad";
+      state.textContent = "✗ 后端返回异常（HTTP " + r.status + "，非 JSON），检查 API 地址配置是否正确";
+      toast("后端返回异常，请检查 API 地址", "bad");
+      return;
+    }
     if (d.ok){
       _boundToken = token;
       persistToken();
@@ -276,7 +292,7 @@ async function bindToken(){
   } catch(e){
     _boundToken = "";
     state.className = "bind-state bad";
-    state.textContent = "✗ 验证失败：连不上后端，检查 api.rikka.com.cn 是否可访问";
+    state.textContent = "✗ 连不上后端（" + (e && e.message ? e.message : "网络异常") + "），检查 api.rikka.com.cn 是否可访问";
     toast("连不上后端", "bad");
   }
 }

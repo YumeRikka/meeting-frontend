@@ -202,10 +202,16 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-// 后端 API 基地址：默认同源（本地/同域名部署）。
-// 部署到 GitHub Pages 等独立前端时，在同目录新建 config.js 写入：
-//   window.API_BASE = "https://api.yourdomain.com";
-const API_BASE = (window.API_BASE || "").replace(/\/+$/, "");
+// 后端 API 基地址：显式注入优先；否则按当前域名自动判断。
+// 静态站（meet.rikka.com.cn / GitHub Pages / 本地文件）本身没有后端，API 必须走 api.rikka.com.cn；
+// 后端自己托管页面（api.rikka.com.cn）或本地开发服务器时保持同源。
+function detectApiBase(){
+  if (window.API_BASE) return String(window.API_BASE).replace(/\/+$/, "");
+  const h = location.hostname;
+  if (h === "api.rikka.com.cn" || h === "localhost" || h === "127.0.0.1") return "";
+  return "https://api.rikka.com.cn";
+}
+const API_BASE = detectApiBase();
 const api = (path, body, isGet) => fetch(API_BASE + path, {
   method: isGet ? "GET" : "POST",
   headers: { "Content-Type": "text/plain" },
