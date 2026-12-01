@@ -15,6 +15,7 @@ services:
       - DISPLAY=:99
       - ACCOUNTS_PATH=/app/data/config/accounts.json
       - SETTINGS_PATH=/app/data/config/settings.json
+      - CREDENTIALS_PATH=/app/data/config/credentials.json
     env_file:
       - ./config/.env
     volumes:

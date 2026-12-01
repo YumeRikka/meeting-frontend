@@ -6,6 +6,7 @@
 **/__pycache__
 python/profiles
 python/accounts.json
+python/credentials.json
 python/.env
 python/cookies
 python/*.db

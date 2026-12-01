@@ -1,5 +1,6 @@
 # 密钥与凭证（切勿提交）
 python/accounts.json
+python/credentials.json
 python/.env
 .env
 h5/settings.json

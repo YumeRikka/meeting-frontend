@@ -3,7 +3,7 @@
 <head data-page-node-id="xiQj4GDjfbmbcniJQ4NoJ5">
 <meta charset="UTF-8" data-page-node-id="SGyth09BqZ4gfDkiD0ByzC" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" data-page-node-id="nyd68bcHGw3E1Sv5gLMUVU" />
-<title>卡密管理 · v2.2.0</title>
+<title>卡密管理 · v2.3.0</title>
 <style>
   :root { --brand:#07c160; --bg:#f2f3f5; --card:#fff; --text:#1f1f1f; --muted:#888; --danger:#fa5151; --line:#e7e7e7; }
   * { box-sizing: border-box; }
@@ -86,9 +86,9 @@
 </head>
 <body data-page-node-id="Y8Jfsh8B7K8coCoNupA3Y7">
 <div class="wrap" data-page-node-id="0CYi6ZuGbUCu03QeKQzXtg">
-  <div class="version-bar" id="version-bar" data-version="2.2.0" title="当前后台页面版本，改版后会更新；如果看不到新功能，请强制刷新（Ctrl+F5）">
-    <b>卡密管理后台 · v2.2.0</b>
-    <span class="vnote">2026-12-01 更新<br>令牌验证绑定 + 按钮提示</span>
+  <div class="version-bar" id="version-bar" data-version="2.3.0" title="当前后台页面版本，改版后会更新；如果看不到新功能，请强制刷新（Ctrl+F5）">
+    <b>卡密管理后台 · v2.3.0</b>
+    <span class="vnote">2026-12-02 更新<br>网页直接填 API 凭证</span>
   </div>
   <div class="card" data-page-node-id="aY96z79M0dxs80zV7G3Qvp">
     <h1 data-page-node-id="1K4Ck6URE7yx2BVvh3eTqh">生成卡密</h1>
@@ -112,6 +112,27 @@
     <input id="max_dur" type="number" min="1" placeholder="180" data-page-node-id="XpFG8TGMgF8DAD03dQ6Fi6" />
     <button id="btn-gen" title="按上面的数量、额度、有效期生成卡密，生成后可一键复制发给客户" data-page-node-id="nUeGkHFQoNPEbDaUZAkwKo">生成</button>
     <div class="info" id="gen-info" data-page-node-id="aotpZz5zlYmQC9YSH3lHW8"></div>
+  </div>
+
+  <div class="card" id="cred-card">
+    <h1>腾讯会议 API 凭证 <span class="badge" id="cred-state" style="margin-left:6px">检测中…</span></h1>
+    <div class="hint" style="margin:0 0 10px">换企业账号后在这里改这 4 个值，保存立即生效，不用重启后端。留空表示沿用原值。</div>
+    <label>APPID</label>
+    <input id="cred-APPID" placeholder="在腾讯会议开放平台创建应用后获得" autocomplete="off" />
+    <label>SDKID</label>
+    <input id="cred-SDKID" placeholder="应用 SDKID" autocomplete="off" />
+    <label>SECRET_ID</label>
+    <input id="cred-SECRET_ID" placeholder="密钥 ID" autocomplete="off" />
+    <label>SECRET_KEY</label>
+    <input id="cred-SECRET_KEY" placeholder="密钥 Key（只在保存时写入，之后脱敏显示）" autocomplete="off" />
+    <label>主持人密钥 HOST_KEY（可选，6 位）</label>
+    <input id="cred-HOST_KEY" placeholder="留空则不修改" autocomplete="off" />
+    <div class="row" style="margin-top:14px">
+      <button class="ghost" id="btn-cred-test" style="margin:0" title="用当前凭证调一次腾讯会议接口，验证凭证是否有效">测试凭证</button>
+      <button id="btn-cred-save" style="margin:0" title="保存上面填写的凭证并立即生效；未填的字段沿用原值">保存凭证</button>
+    </div>
+    <div class="info" id="cred-info"></div>
+    <div class="hint" id="cred-path" style="word-break:break-all"></div>
   </div>
 
   <div class="card" data-page-node-id="hWXEDGyXRaVosX8mRtGIA3">
@@ -282,7 +303,7 @@ async function bindToken(){
       state.className = "bind-state ok";
       state.textContent = "✓ 令牌正确，已绑定";
       toast("令牌正确，已绑定", "ok");
-      loadAccounts(); loadSettings(); loadList(); loadAllMeetings();
+      loadAccounts(); loadSettings(); loadList(); loadAllMeetings(); loadCredentials();
     } else {
       _boundToken = "";
       state.className = "bind-state bad";
@@ -733,6 +754,52 @@ async function saveSettings(){
   setTimeout(() => $("settings-info").textContent = "", 1500);
 }
 
+// ---------- 腾讯会议 API 凭证 ----------
+const CRED_KEYS = ["APPID","SDKID","SECRET_ID","SECRET_KEY","HOST_KEY"];
+async function loadCredentials(){
+  if (!getToken()) return;
+  let d;
+  try { d = await authGet("/api/admin/credentials"); }
+  catch(e){ $("cred-state").textContent = "读取失败"; return; }
+  if (!d.ok){ $("cred-state").textContent = "令牌错误"; return; }
+  const c = d.credentials || {}, cfg = d.configured || {};
+  CRED_KEYS.forEach(k => { $("cred-" + k).value = c[k] || ""; $("cred-" + k).placeholder = cfg[k] ? (c[k] + "（已配置，留空不改）") : "未配置"; });
+  const all = ["APPID","SDKID","SECRET_ID","SECRET_KEY"].every(k => cfg[k]);
+  $("cred-state").textContent = all ? "已配置 ✓" : "未配置全";
+  $("cred-state").className = "badge " + (all ? "on" : "off");
+  if (d.paths){
+    $("cred-path").textContent = "来源：" + (d.source === "json" ? "网页保存的凭证文件" : "后端 .env 文件")
+      + " · 文件：" + (d.paths.credentials_json || "");
+  }
+}
+async function saveCredentials(){
+  if (!getToken()){ toast("请先验证并绑定令牌", "bad"); return; }
+  const body = {};
+  CRED_KEYS.forEach(k => {
+    const v = $("cred-" + k).value.trim();
+    if (v) body[k] = v;   // 留空 = 不改；带 * 的脱敏值后端会忽略
+  });
+  if (!Object.keys(body).length){ toast("没有要保存的修改", "bad"); return; }
+  $("cred-info").textContent = "保存中…";
+  const d = await authPost("/api/admin/credentials", body);
+  if (!d.ok){ $("cred-info").innerHTML = `<span class="bad">保存失败：${esc(d.reason || "")}</span>`; toast("保存失败", "bad"); return; }
+  $("cred-info").innerHTML = `<span class="ok">已保存并立即生效 ✓（无需重启）</span>`;
+  toast("凭证已保存并生效", "ok");
+  loadCredentials();
+}
+async function testCredentials(){
+  if (!getToken()){ toast("请先验证并绑定令牌", "bad"); return; }
+  $("cred-info").textContent = "正在用当前凭证测试腾讯接口…";
+  const d = await authPost("/api/admin/credentials/test", {});
+  if (d.ok){
+    $("cred-info").innerHTML = `<span class="ok">${esc(d.detail)}（测试账号 ${esc(d.test_userid || "")}）</span>`;
+    toast("凭证有效 ✓", "ok");
+  } else {
+    $("cred-info").innerHTML = `<span class="bad">测试失败：${esc(d.detail || d.reason || "")}</span>`;
+    toast("凭证测试失败", "bad");
+  }
+}
+
 // ---------- 事件绑定 ----------
 $("btn-acct-add").onclick = () => openAcctModal(null);
 $("btn-sync").onclick = openSync;
@@ -745,7 +812,9 @@ $("qr-cancel").onclick = () => { clearInterval(_pollTimer); $("qr-modal").classL
 $("sync-cancel").onclick = () => $("sync-modal").classList.remove("open");
 $("sync-import").onclick = importSync;
 $("btn-save-settings").onclick = saveSettings;
-// 账号/策略在「验证并绑定」成功后由 bindToken 统一加载，这里不再自动加载。
+$("btn-cred-save").onclick = saveCredentials;
+$("btn-cred-test").onclick = testCredentials;
+// 账号/策略/凭证在「验证并绑定」成功后由 bindToken 统一加载，这里不再自动加载。
 </script>
 </body>
 </html>

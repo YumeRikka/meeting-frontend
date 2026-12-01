@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>会议卡密管理后台 · 使用教程</title>
+<style>
+  :root{
+    --brand:#07c160; --brand-dark:#06ad56; --brand-soft:#e8f8ee;
+    --bg:#f5f6f8; --card:#ffffff; --text:#1f1f1f; --muted:#8a8f98;
+    --line:#e8eaed; --warn:#fa9d3b; --warn-soft:#fff6e8;
+    --danger:#fa5151; --danger-soft:#ffeded; --info:#3a6df0; --info-soft:#eef3ff;
+    --radius:14px; --shadow:0 2px 12px rgba(0,0,0,.05);
+    --mono:"SFMono-Regular",Consolas,"Liberation Mono",monospace;
+  }
+  *{box-sizing:border-box;}
+  html{scroll-behavior:smooth;}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.7;font-size:15px;}
+  a{color:var(--brand);text-decoration:none;}
+
+  /* layout */
+  .layout{display:flex;max-width:1180px;margin:0 auto;gap:28px;padding:28px 22px 80px;}
+  .side{width:210px;flex:none;position:sticky;top:28px;align-self:flex-start;}
+  .main{flex:1;min-width:0;}
+
+  /* brand */
+  .brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:17px;margin-bottom:18px;}
+  .brand .dot{width:26px;height:26px;border-radius:8px;background:var(--brand);display:flex;align-items:center;justify-content:center;color:#fff;font-size:14px;}
+  .toc{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:12px 8px;}
+  .toc a{display:block;padding:7px 12px;border-radius:8px;color:#5a6068;font-size:13.5px;}
+  .toc a:hover{background:var(--brand-soft);color:var(--brand-dark);}
+  .toc a.active{background:var(--brand-soft);color:var(--brand-dark);font-weight:500;}
+
+  /* hero */
+  .hero{background:var(--card);border-radius:18px;box-shadow:var(--shadow);padding:32px 34px;margin-bottom:24px;border-top:4px solid var(--brand);}
+  .hero h1{margin:0 0 8px;font-size:27px;letter-spacing:-.4px;}
+  .hero p{margin:0;color:var(--muted);font-size:15px;}
+  .hero .url{display:inline-block;margin-top:16px;background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:8px 14px;font-family:var(--mono);font-size:13px;color:var(--brand-dark);}
+  .badges{margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;}
+  .badge{font-size:12px;padding:3px 10px;border-radius:20px;background:var(--brand-soft);color:var(--brand-dark);}
+  .badge.g{background:var(--bg);color:var(--muted);}
+
+  /* section */
+  section{margin-bottom:30px;scroll-margin-top:24px;}
+  h2{font-size:20px;margin:0 0 4px;display:flex;align-items:center;gap:10px;}
+  h2 .n{display:inline-flex;width:26px;height:26px;border-radius:8px;background:var(--brand);color:#fff;font-size:13px;align-items:center;justify-content:center;font-weight:600;}
+  .lead{color:var(--muted);font-size:14px;margin:0 0 16px;}
+  .card{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:22px 24px;margin-bottom:14px;}
+
+  /* steps */
+  .steps{counter-reset:s;list-style:none;padding:0;margin:0;}
+  .steps li{position:relative;padding:0 0 18px 42px;}
+  .steps li:last-child{padding-bottom:0;}
+  .steps li::before{counter-increment:s;content:counter(s);position:absolute;left:0;top:1px;width:26px;height:26px;border-radius:50%;background:var(--brand-soft);color:var(--brand-dark);font-weight:600;font-size:13px;display:flex;align-items:center;justify-content:center;}
+  .steps li::after{content:"";position:absolute;left:12.5px;top:30px;bottom:4px;width:1px;background:var(--line);}
+  .steps li:last-child::after{display:none;}
+  .steps b{display:block;margin-bottom:2px;}
+  .steps span{color:var(--muted);font-size:14px;}
+
+  /* table */
+  table{width:100%;border-collapse:collapse;font-size:14px;margin:6px 0;}
+  th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top;}
+  th{color:var(--muted);font-weight:500;font-size:13px;background:#fafbfc;}
+  td:first-child{font-weight:500;white-space:nowrap;}
+  tr:last-child td{border-bottom:none;}
+
+  /* pills */
+  .pill{display:inline-block;font-size:12px;padding:2px 9px;border-radius:6px;white-space:nowrap;}
+  .p-on{background:var(--brand-soft);color:var(--brand-dark);}
+  .p-off{background:var(--bg);color:var(--muted);}
+  .p-cap{background:var(--info-soft);color:var(--info);}
+  .p-cap5{background:#fff3e0;color:#e08600;}
+  .p-warn{background:var(--warn-soft);color:#d98314;}
+
+  /* callout */
+  .note{border-radius:10px;padding:13px 16px;font-size:14px;margin:14px 0;border-left:4px solid var(--info);background:var(--info-soft);color:#2c4d99;}
+  .note.w{border-color:var(--warn);background:var(--warn-soft);color:#a05e00;}
+  .note.d{border-color:var(--danger);background:var(--danger-soft);color:#b32f2f;}
+  .note b{display:block;margin-bottom:2px;}
+  code{font-family:var(--mono);background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:1px 6px;font-size:13px;color:#c0392b;}
+
+  /* grid map */
+  .map{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;}
+  .map .m{background:#fafbfc;border:1px solid var(--line);border-radius:11px;padding:14px 16px;}
+  .map .m b{display:block;font-size:14.5px;margin-bottom:3px;color:var(--brand-dark);}
+  .map .m span{font-size:13px;color:var(--muted);}
+
+  /* flow cards */
+  .flow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0 2px;}
+  .flow .box{background:var(--brand-soft);border:1px solid #c9ecd7;border-radius:9px;padding:9px 14px;font-size:13.5px;color:var(--brand-dark);font-weight:500;}
+  .flow .arr{color:var(--muted);font-size:16px;}
+
+  /* faq */
+  details{background:var(--card);border-radius:11px;box-shadow:var(--shadow);margin-bottom:10px;overflow:hidden;}
+  summary{cursor:pointer;padding:15px 18px;font-weight:500;font-size:14.5px;list-style:none;display:flex;align-items:center;gap:10px;}
+  summary::-webkit-details-marker{display:none;}
+  summary::before{content:"+";color:var(--brand);font-weight:600;font-size:17px;width:14px;}
+  details[open] summary::before{content:"−";}
+  details .ans{padding:0 18px 16px 42px;color:#555;font-size:14px;}
+
+  .foot{text-align:center;color:var(--muted);font-size:12.5px;padding-top:10px;}
+
+  @media(max-width:860px){
+    .layout{display:block;padding:16px 14px 60px;}
+    .side{position:static;width:auto;margin-bottom:18px;}
+    .toc{display:flex;overflow-x:auto;gap:4px;}
+    .toc a{white-space:nowrap;}
+    .hero{padding:22px;}
+    .hero h1{font-size:22px;}
+    .map{grid-template-columns:1fr;}
+    .card{padding:18px;}
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="side">
+    <div class="brand"><span class="dot">会</span> 管理后台教程</div>
+    <nav class="toc" id="toc">
+      <a href="#start">快速开始</a>
+      <a href="#map">界面地图</a>
+      <a href="#token">① 管理员令牌</a>
+      <a href="#cards">② 生成卡密</a>
+      <a href="#accounts">③ 会议账号</a>
+      <a href="#policy">④ 建会策略</a>
+      <a href="#records">⑤ 卡密与会议记录</a>
+      <a href="#gocreate">⑥ 去建会</a>
+      <a href="#flows">实战流程</a>
+      <a href="#faq">常见问题</a>
+      <a href="#remind">重要提醒</a>
+    </nav>
+  </aside>
+
+  <main class="main">
+    <div class="hero">
+      <h1>会议卡密管理后台 · 使用教程</h1>
+      <p>从零开始，照着点就能用。适用于 2026-11 上线的版本（含会议账号 / 建会策略 / 通讯录同步）。</p>
+      <div class="url">https://meet.rikka.com.cn/admin.html</div>
+      <div class="badges">
+        <span class="badge">新版界面</span>
+        <span class="badge">手机 / 电脑均可</span>
+        <span class="badge g">前端新版 · 后端在 NAS</span>
+      </div>
+    </div>
+
+    <section id="start">
+      <h2><span class="n">▶</span>快速开始</h2>
+      <p class="lead">只需两步，就能进入管理后台。</p>
+      <div class="card">
+        <ol class="steps">
+          <li><b>打开管理页</b><span>浏览器访问 <code>https://meet.rikka.com.cn/admin.html</code>。</span></li>
+          <li><b>填入管理员令牌</b><span>在最上方「管理员令牌（ADMIN_TOKEN）」框里输入令牌。输入满 6 位后，页面会自动加载账号列表和建会策略，不用手动点刷新。</span></li>
+          <li><b>（可选）勾选记住</b><span>勾选「记住此密钥」，下次打开自动填入。公共电脑上请不要勾选。</span></li>
+        </ol>
+        <div class="note"><b>令牌在哪？</b>令牌就是 <code>ADMIN_TOKEN</code> 的值。本机在 <code>python/.env</code>，NAS 在 <code>/zspace/zsrp/meeting-bot/deploy/config/.env</code>。令牌等同管理员密码，别截图发群。</div>
+      </div>
+    </section>
+
+    <section id="map">
+      <h2><span class="n">◎</span>界面地图</h2>
+      <p class="lead">整页从上到下分成 6 个功能区，先有个整体印象。</p>
+      <div class="card">
+        <div class="map">
+          <div class="m"><b>① 生成卡密</b><span>造卡：数量、额度、有效期、时长</span></div>
+          <div class="m"><b>② 会议账号</b><span>管账号：新增 / 登录 / 验证 / 启停</span></div>
+          <div class="m"><b>③ 建会策略</b><span>定规则：冲突预检、通讯录同步</span></div>
+          <div class="m"><b>④ 全部卡密</b><span>查卡：展开看会议、删除、翻页</span></div>
+          <div class="m"><b>⑤ 全部会议记录</b><span>查会：搜索记录、取消会议</span></div>
+          <div class="m"><b>⑥ 去建会</b><span>跳到用户端，用管理员密钥建会</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="token">
+      <h2><span class="n">1</span>管理员令牌</h2>
+      <p class="lead">一切操作的通行证，位于页面最顶部。</p>
+      <div class="card">
+        <table>
+          <tr><th>元素</th><th>作用</th></tr>
+          <tr><td>令牌输入框</td><td>输入 ADMIN_TOKEN。满 6 位自动触发加载账号、策略、卡密列表。</td></tr>
+          <tr><td>记住此密钥</td><td>勾上后存到本机浏览器，下次免输入。</td></tr>
+          <tr><td>清除记住的密钥</td><td>勾选记住后出现，点它删除本机保存的令牌。</td></tr>
+        </table>
+        <div class="note w"><b>安全提醒</b>令牌＝管理员密码，能生成卡密、看所有会议记录。不要发到微信群，不要截图外传。用完公共电脑记得「清除记住的密钥」。</div>
+      </div>
+    </section>
+
+    <section id="cards">
+      <h2><span class="n">2</span>生成卡密</h2>
+      <p class="lead">卡密是发给客户用来建会的凭证，一张卡能用几次、能用多久都在这里定。</p>
+      <div class="card">
+        <table>
+          <tr><th>字段</th><th>怎么填</th></tr>
+          <tr><td>生成数量</td><td>一次生成几张，比如 10。</td></tr>
+          <tr><td>每张可用次数（额度）</td><td>一张卡总共能建几次会，比如 10 次。每建一次扣 1。</td></tr>
+          <tr><td>有效期（天）</td><td>留空＝长期有效；填 30＝30 天后作废。</td></tr>
+          <tr><td>备注</td><td>选填，标记这张卡发给谁，如「客户A-医学研讨会」。</td></tr>
+          <tr><td>单次最长（分钟）</td><td>单场会议最长时长，默认 180＝3 小时。留空也按 3 小时。</td></tr>
+        </table>
+        <div class="flow"><span class="box">填参数</span><span class="arr">→</span><span class="box">点「生成」</span><span class="arr">→</span><span class="box">复制全部</span><span class="arr">→</span><span class="box">发给客户</span></div>
+        <p style="font-size:13.5px;color:var(--muted);margin-top:10px;">生成后下方会出现「已生成卡密」区域，点「复制全部」一次性拿走所有卡号。</p>
+      </div>
+    </section>
+
+    <section id="accounts">
+      <h2><span class="n">3</span>会议账号 <span class="pill p-warn">重点</span></h2>
+      <p class="lead">机器人用这些腾讯会议账号来建会。账号的登录态、容量都在这里管。</p>
+      <div class="card">
+        <p style="font-size:14px;margin-top:0;"><b>列表里每个账号显示什么：</b></p>
+        <p style="font-size:14px;">
+          <span class="pill p-on">已启用</span> <span class="pill p-off">已停用</span>
+          <span class="pill p-cap">300人</span> <span class="pill p-cap5">500人·含密钥</span>
+          <span class="pill p-off">通讯录</span>
+          <span style="color:var(--muted);font-size:13px;">下一行是 userid，「· 无密码」表示该账号没存登录密码</span>
+        </p>
+        <table>
+          <tr><th>按钮</th><th>作用</th></tr>
+          <tr><td>扫码登录</td><td>弹出二维码，用对应腾讯会议 App 扫码登录。登录态保存下来，之后建会不用再登。</td></tr>
+          <tr><td>密码登录</td><td>用账号密码登录（需账号已存密码）。</td></tr>
+          <tr><td>验证</td><td>检查这个账号的登录态是否还有效，会弹窗告诉你结果。</td></tr>
+          <tr><td>编辑</td><td>改显示名、登录账号、密码、排序、主持人密钥、容量。</td></tr>
+          <tr><td>停用 / 启用</td><td>停用的账号不会被用来建会。</td></tr>
+        </table>
+        <div class="note"><b>容量规则</b>要选「500 人」，必须先在编辑框里填 6 位主持人密钥 <code>host_key</code>，否则「500 人」按钮是灰的点不了。300 人不需要密钥。</div>
+        <p style="font-size:14px;"><b>＋ 新增账号：</b>填显示名、userid、登录账号（手机/邮箱）、登录密码、排序（数字越小越优先）、host_key、容量，保存即可。</p>
+        <p style="font-size:14px;"><b>从企业通讯录同步：</b>从腾讯企业通讯录批量拉取账号，勾选后导入。需要先在「建会策略」里配好 operator_id（见下一节）。已存在的账号会自动跳过，不会重复。</p>
+      </div>
+    </section>
+
+    <section id="policy">
+      <h2><span class="n">4</span>建会策略</h2>
+      <p class="lead">决定机器人怎么挑账号、怎么处理冲突，以及通讯录同步的参数。改完点「保存策略」。</p>
+      <div class="card">
+        <table>
+          <tr><th>设置项</th><th>含义 / 建议</th></tr>
+          <tr><td>会议冲突预检来源</td><td>
+            <b>REST 查询会议</b>（默认）：调接口查各账号已有会议，跳过冲突账号，需要 IP 白名单。<br>
+            <b>网页查询</b>：用网页抓取（后续功能）。<br>
+            <b>不查询·直接建</b>：最快，按账号顺序直接建，真实冲突由腾讯兜底。
+          </td></tr>
+          <tr><td>冲突缓冲（分钟）</td><td>新会议前后各留多少分钟不能和已有会议重叠，默认 30。</td></tr>
+          <tr><td>预检超时（秒）</td><td>查询最多等多久，默认 10 秒，超时就降级处理。</td></tr>
+          <tr><td>预检失败时报错而非尽力建会</td><td>不勾：预检失败也照样尝试建会（更稳）。勾上：预检失败就直接报错。</td></tr>
+        </table>
+        <p style="font-size:14.5px;font-weight:500;margin-top:18px;">企业通讯录同步</p>
+        <table>
+          <tr><th>设置项</th><th>含义 / 建议</th></tr>
+          <tr><td>开启从企业通讯录自动发现账号</td><td>打开后才能用「从企业通讯录同步」功能。</td></tr>
+          <tr><td>查询账号 operator_id</td><td>填一个有「查看企业通讯录」权限的 userid（建议用企业管理员账号的 userid）。<b>注意：必须是新企业里的真实 userid。</b></td></tr>
+          <tr><td>同步时自动接入状态正常的账号</td><td>勾上后，同步时把状态正常的账号直接接入。</td></tr>
+        </table>
+        <div class="note d"><b>常见报错：20001 用户不存在</b>说明 operator_id 填的是旧企业的 userid（如 <code>admin1783592634</code>）。换新企业后，这个 id 在新企业里不存在，必须换成新企业的真实 userid。</div>
+      </div>
+    </section>
+
+    <section id="records">
+      <h2><span class="n">5</span>卡密与会议记录</h2>
+      <p class="lead">查历史、删卡、取消会议。两个列表都支持翻页（每页 15 条）。</p>
+      <div class="card">
+        <p style="font-size:14.5px;font-weight:500;margin-top:0;">全部卡密</p>
+        <ul style="font-size:14px;padding-left:20px;">
+          <li>点「刷新列表」重新加载。</li>
+          <li>表格显示：卡号、已用/总额度、有效期、单次最长、状态（有效/过期/停用）、备注。</li>
+          <li><b>点任意一行</b>可展开这张卡建过的所有会议记录。</li>
+          <li>每行末尾「删除」按钮可让该卡失效（已建的会议记录仍保留）。</li>
+        </ul>
+        <p style="font-size:14.5px;font-weight:500;">全部会议记录</p>
+        <ul style="font-size:14px;padding-left:20px;">
+          <li>点「刷新会议记录」重新加载。</li>
+          <li>表格显示：会议号、主题、时间、建会账号、状态（有效/已取消）。</li>
+          <li>有效会议末尾有「取消」按钮，点它取消该会议。</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="gocreate">
+      <h2><span class="n">6</span>用管理员密钥去建会</h2>
+      <p class="lead">页面最下方的绿色大按钮，给自己用的快捷入口。</p>
+      <div class="card">
+        <p style="font-size:14px;margin-top:0;">点它会自动带着管理员令牌跳到用户端建会页（<code>/?from=admin</code>），不用再输卡密，适合自己快速测试建会。</p>
+        <div class="note"><b>客户建会走另一条路</b>客户访问的是用户端首页（<code>https://meet.rikka.com.cn/</code>），输入你发给他的卡密来建会。这个 admin 页是给你管理用的。</div>
+      </div>
+    </section>
+
+    <section id="flows">
+      <h2><span class="n">✦</span>实战流程</h2>
+      <p class="lead">四个最常见的场景，照着做就行。</p>
+
+      <div class="card">
+        <p style="font-weight:600;margin-top:0;">流程 A · 换新企业账号（当前最需要处理）</p>
+        <ol class="steps">
+          <li><b>拿到新企业的真实 userid</b><span>从新企业通讯录拿到要用的账号 userid 和登录账号、密码。</span></li>
+          <li><b>停用或删除旧账号</b><span>在「会议账号」卡片里，把旧企业的账号逐个「停用」或编辑替换。</span></li>
+          <li><b>新增新账号</b><span>点「＋ 新增账号」，填入新 userid、登录账号、密码、容量，保存。需要 500 人的填 6 位 host_key。</span></li>
+          <li><b>逐个扫码登录</b><span>对每个新账号点「扫码登录」，用对应腾讯会议 App 扫码，完成后点「验证」确认识别成功。</span></li>
+          <li><b>改 operator_id</b><span>到「建会策略」把查询账号 operator_id 换成新企业管理员的 userid，保存。</span></li>
+          <li><b>测试建会</b><span>用「用管理员密钥去建会」建一场，确认成功、拿到会议号和链接。</span></li>
+        </ol>
+      </div>
+
+      <div class="card">
+        <p style="font-weight:600;margin-top:0;">流程 B · 日常发卡给客户</p>
+        <ol class="steps">
+          <li><b>填卡密参数</b><span>数量、每张额度、有效期、备注、单次最长。</span></li>
+          <li><b>生成并复制</b><span>点「生成」→「复制全部」。</span></li>
+          <li><b>发给客户</b><span>把卡号发给客户，告诉他有效期和次数。</span></li>
+          <li><b>跟踪使用</b><span>在「全部卡密」点开这张卡，看客户建了哪些会、用了几次。</span></li>
+        </ol>
+      </div>
+
+      <div class="card">
+        <p style="font-weight:600;margin-top:0;">流程 C · 账号登录态失效了</p>
+        <ol class="steps">
+          <li><b>先验证</b><span>对该账号点「验证」，确认是真的失效还是误报。</span></li>
+          <li><b>重新登录</b><span>点「扫码登录」（推荐）或「密码登录」完成登录。</span></li>
+          <li><b>再验证一次</b><span>显示「登录态有效 ✓」即可。</span></li>
+        </ol>
+      </div>
+
+      <div class="card">
+        <p style="font-weight:600;margin-top:0;">流程 D · 查会 / 取消会议</p>
+        <ol class="steps">
+          <li><b>打开对应列表</b><span>查卡看「全部卡密」，查会看「全部会议记录」。</span></li>
+          <li><b>找到目标</b><span>翻页找到卡号或会议号；点卡密行可展开它建的会议。</span></li>
+          <li><b>取消（如需）</b><span>在会议记录里点有效会议末尾的「取消」。</span></li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="faq">
+      <h2><span class="n">?</span>常见问题</h2>
+      <p class="lead">点开看解答。</p>
+      <details><summary>输入令牌后页面没反应？</summary><div class="ans">令牌需满 6 位才会触发自动加载。确认没输错，且后端服务正常（访问 <code>https://api.rikka.com.cn/</code> 应返回页面）。</div></details>
+      <details><summary>「500 人」为什么点不了？</summary><div class="ans">必须先在编辑框里填 6 位数字的主持人密钥 host_key，填好后「500 人」按钮才会亮。而且该账号的腾讯会议套餐要支持 500 人，否则建会时腾讯侧会拒绝。</div></details>
+      <details><summary>通讯录同步报「20001 用户不存在」？</summary><div class="ans">operator_id 填的是旧企业的 userid。换成新企业里有「查看企业通讯录」权限的真实 userid（建议企业管理员账号），保存后重试。</div></details>
+      <details><summary>通讯录同步报「500125」？</summary><div class="ans">后端服务器的出口 IP 没加进腾讯开放平台应用的 IP 白名单。需要在腾讯会议开放平台给应用配上出口 IP。</div></details>
+      <details><summary>卡密额度扣了但没建成会？</summary><div class="ans">到「全部会议记录」看这次请求有没有留下记录。若没有，多半是账号登录态失效或冲突预检没过——先「验证」账号登录态，再重试。可以暂时把预检来源切到「不查询·直接建」排除冲突因素。</div></details>
+      <details><summary>修改的策略 / 账号会保存吗？</summary><div class="ans">会。账号存 <code>accounts.json</code>，策略存 <code>settings.json</code>，都挂在 NAS 的可写数据卷上，容器重启不丢。</div></details>
+      <details><summary>数据存在哪里？</summary><div class="ans">全在 NAS <code>/zspace/zsrp/meeting-bot/deploy/data/</code> 下：卡密和会议记录在 <code>cards.db</code>，账号在 <code>config/accounts.json</code>，策略在 <code>config/settings.json</code>，登录态在 <code>profiles/</code> 和 <code>cookies/</code>。</div></details>
+    </section>
+
+    <section id="remind">
+      <h2><span class="n">!</span>重要提醒</h2>
+      <div class="card">
+        <div class="note d"><b>令牌别外泄</b>ADMIN_TOKEN 能生成卡密、看全部会议记录，等同管理员密码。不要发群、不要截图、公共电脑用完清除记住的密钥。</div>
+        <div class="note w"><b>当前遗留：账号还是旧企业的</b>账号列表里的 5 个账号（<code>admin1783592634</code> 等）和 operator_id 都是换企业前的旧值。它们在新企业里已失效，建会会报「用户不存在」。请按「流程 A」换成新企业账号后才能真正用起来。</div>
+        <div class="note"><b>前端是 GitHub Pages，后端在 NAS</b>这个管理页（前端）发布在 GitHub Pages，数据接口走 <code>api.rikka.com.cn</code>（Cloudflare 隧道 → NAS 后端）。前端和后端分开，但对你使用没影响。</div>
+      </div>
+    </section>
+
+    <div class="foot">会议卡密管理后台 · 使用教程 · 对应 2026-11 新版界面</div>
+  </main>
+</div>
+
+<script>
+  // 目录高亮
+  var links = document.querySelectorAll('#toc a');
+  var secs = [].map.call(links, function(a){ return document.querySelector(a.getAttribute('href')); });
+  function onScroll(){
+    var y = window.scrollY + 120, idx = 0;
+    secs.forEach(function(s,i){ if(s && s.offsetTop <= y) idx = i; });
+    links.forEach(function(a,i){ a.classList.toggle('active', i===idx); });
+  }
+  window.addEventListener('scroll', onScroll, {passive:true});
+  onScroll();
+</script>
+</body>
+</html>

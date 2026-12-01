@@ -532,6 +532,7 @@ def user_meetings():
 # 容器部署时可指向挂载的可写数据卷（网页端账号/策略管理需写这两个文件）；本机默认仍读原位置。
 ACCOUNTS_PATH = Path(os.getenv("ACCOUNTS_PATH")) if os.getenv("ACCOUNTS_PATH") else (PY / "accounts.json")
 SETTINGS_PATH = Path(os.getenv("SETTINGS_PATH")) if os.getenv("SETTINGS_PATH") else (BASE / "settings.json")
+CREDENTIALS_PATH = Path(os.getenv("CREDENTIALS_PATH")) if os.getenv("CREDENTIALS_PATH") else (PY / "credentials.json")
 
 
 def _read_json(path, default):
@@ -832,6 +833,88 @@ def admin_import():
     _reload_accounts()
     logger.info("[admin] 通讯录导入：新增 %d 个账号", added)
     return jsonify({"ok": True, "added": added})
+
+
+# ---------- 管理员：腾讯会议 API 凭证（网页可改 + 热重载） ----------
+def _mask(s):
+    """脱敏显示：只露前 3 后 2 位，中间用 * 代替；空则返回空。"""
+    s = str(s or "")
+    if not s:
+        return ""
+    if len(s) <= 5:
+        return s[:1] + "*" * (len(s) - 1)
+    return s[:3] + "*" * (len(s) - 5) + s[-2:]
+
+
+@app.route("/api/admin/credentials", methods=["GET", "OPTIONS"])
+def admin_credentials_get():
+    if request.method == "OPTIONS":
+        return "", 204
+    if not _admin_ok():
+        return _err("forbidden", status=403)
+    creds = tm.read_credentials()
+    masked = {k: _mask(v) for k, v in creds.items()}
+    configured = {k: bool(v) for k, v in creds.items()}
+    # 诊断：告诉用户凭证来自 json 还是 .env，以及四个文件/路径的真实位置
+    jp = os.getenv("CREDENTIALS_PATH") or str(PY / "credentials.json")
+    ep = str(PY / ".env")
+    return jsonify({
+        "ok": True,
+        "credentials": masked,
+        "configured": configured,
+        "source": "json" if Path(jp).exists() else "env",
+        "paths": {"credentials_json": jp, "env": ep},
+    })
+
+
+@app.route("/api/admin/credentials", methods=["POST", "OPTIONS"])
+def admin_credentials_post():
+    if request.method == "OPTIONS":
+        return "", 204
+    if not _admin_ok():
+        return _err("forbidden", status=403)
+    d = _json()
+    keys = ("APPID", "SDKID", "SECRET_ID", "SECRET_KEY", "HOST_KEY")
+    # 先读现有值，只覆盖本次明确传入且非空的字段（空字符串表示不改，前端传 __CLEAR__ 才是清空）
+    data = _read_json(CREDENTIALS_PATH, {})
+    for k in keys:
+        if k in d:
+            v = str(d.get(k) or "").strip()
+            if v == "__CLEAR__":
+                data[k] = ""
+            elif v:
+                # 前端可能回显脱敏值（含 *），不能把脱敏值写回去
+                if "*" not in v:
+                    data[k] = v
+    _write_json(CREDENTIALS_PATH, data)
+    creds = tm.reload_credentials()  # 立即生效，无需重启
+    logger.info("[admin] API 凭证已更新（来源=%s）APPID=%s SDKID=%s SECRET_ID=%s",
+                "json", _mask(creds.get("APPID")), _mask(creds.get("SDKID")), _mask(creds.get("SECRET_ID")))
+    return jsonify({
+        "ok": True,
+        "credentials": {k: _mask(v) for k, v in creds.items()},
+        "configured": {k: bool(v) for k, v in creds.items()},
+    })
+
+
+@app.route("/api/admin/credentials/test", methods=["POST", "OPTIONS"])
+def admin_credentials_test():
+    """用当前生效凭证调一次腾讯接口（查一个账号的会议列表），验证凭证是否有效。"""
+    if request.method == "OPTIONS":
+        return "", 204
+    if not _admin_ok():
+        return _err("forbidden", status=403)
+    creds = tm.reload_credentials()
+    if not all([creds.get("APPID"), creds.get("SDKID"), creds.get("SECRET_ID"), creds.get("SECRET_KEY")]):
+        return jsonify({"ok": False, "reason": "missing_credentials", "detail": "四个凭证尚未填全"})
+    uid = (tm.get_candidate_accounts() or [("", "")])[0][1]
+    if not uid:
+        return jsonify({"ok": False, "reason": "no_account", "detail": "请先在「会议账号」里配置至少一个 userid"})
+    try:
+        tm.get_meetings(uid)
+        return jsonify({"ok": True, "detail": "凭证有效，成功调用腾讯会议接口", "test_userid": uid})
+    except Exception as e:
+        return jsonify({"ok": False, "reason": "api_error", "detail": str(e)[:300], "test_userid": uid})
 
 
 # ---------- 静态前端 ----------

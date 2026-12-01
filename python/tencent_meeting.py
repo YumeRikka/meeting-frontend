@@ -25,6 +25,50 @@ SECRET_ID = os.getenv("SECRET_ID")
 SECRET_KEY = os.getenv("SECRET_KEY")
 # 主持人密钥（可选，通常 6 位数字）。留空则不设；部分套餐需企业版才支持 host_key。
 HOST_KEY = os.getenv("HOST_KEY", "")
+
+# ---- 凭证可写存储：网页端改凭证后即时热重载，无需重启 ----
+# 优先读 credentials.json（网页写入、容器挂载可写卷），字段缺失时回落 .env 的值。
+# 这样 .env 保持只读兜底，网页改的凭证存 JSON，两者互不干扰。
+CRED_KEYS = ("APPID", "SDKID", "SECRET_ID", "SECRET_KEY", "HOST_KEY")
+
+
+def _credentials_path():
+    override = os.getenv("CREDENTIALS_PATH")
+    if override:
+        return Path(override)
+    return Path(__file__).resolve().parent / "credentials.json"
+
+
+def read_credentials():
+    """返回当前生效凭证 {key: value}（按优先级：credentials.json > .env/os.environ）。"""
+    creds = {k: (os.getenv(k) or "") for k in CRED_KEYS}
+    p = _credentials_path()
+    if p.exists():
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+            for k in CRED_KEYS:
+                v = data.get(k)
+                if v is not None and str(v).strip():
+                    creds[k] = str(v).strip()
+        except Exception:
+            pass
+    return creds
+
+
+def reload_credentials():
+    """从 credentials.json / .env 重新加载凭证到模块级变量，供网页端保存后立即生效。"""
+    global APPID, SDKID, SECRET_ID, SECRET_KEY, HOST_KEY
+    creds = read_credentials()
+    APPID = creds["APPID"]
+    SDKID = creds["SDKID"]
+    SECRET_ID = creds["SECRET_ID"]
+    SECRET_KEY = creds["SECRET_KEY"]
+    HOST_KEY = creds["HOST_KEY"]
+    return creds
+
+
+# 模块加载时先应用一次（.env 里的值已在上面读入，这里让 credentials.json 覆盖生效）
+reload_credentials()
 # 冲突缓冲（秒）：新会议「前后各多少秒」内不能与已有会议重叠，默认 30 分钟。
 CONFLICT_BUFFER = int(os.getenv("CONFLICT_BUFFER", "1800"))
 # 单次 REST 请求超时（秒）：网络不可达时到点即抛错，避免长挂。
