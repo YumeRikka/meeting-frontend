@@ -25,25 +25,58 @@ DEFAULT_TIMEOUT_MS = 180000  # 登录等待上限 3 分钟
 
 
 def _qr_b64(login_page):
-    """多档截图兜底，返回 PNG base64 或 None。"""
+    """抓登录二维码，返回 PNG base64 或 None。
+
+    重要：腾讯会议官网页脚有一张微信二维码 <img src=".../footer-website/qr_code_wx.png">，
+    它始终可见，扫出来会跳 weixin.qq.com（公众号），不是登录码。必须硬性排除，
+    否则登录任务一启动就把页脚微信码当成登录码发给用户。
+    """
     if cw is None:
         return None
+    # 只认登录弹窗/二维码容器内的元素，且排除 footer 与公众号图
     selectors = [
-        "iframe canvas", "canvas",
-        'img[src*="qrcode"]', 'img[alt*="二维码"]', 'img[alt*="qr"]',
+        "iframe canvas",
+        '[class*="login"] iframe', '[class*="login"] canvas',
+        '[class*="qrcode"] canvas', '[class*="qr-code"] canvas',
         ".qrcode img", ".qr-code img", ".qrcode", ".qr-code",
-        'div[class*="qrcode"]', 'div[class*="qr"]',
+        'img[src*="qrcode"]:not([src*="footer"])',
+        'img[alt*="二维码"]',
     ]
+
+    def _bad(el):
+        """判断是否是要排除的页脚/公众号二维码。"""
+        try:
+            src = (el.get_attribute("src") or "") if el.evaluate("e=>e.tagName") == "IMG" else ""
+            if "footer" in src or "qr_code_wx" in src or "weixin" in src or "wechat" in src:
+                return True
+            # 祖先在 footer 里也排除
+            in_footer = el.evaluate("e=>{let p=e;while(p){const c=(p.className||'')+'';if(/footer|foot-/i.test(c))return true;p=p.parentElement;}return false;}")
+            if in_footer:
+                return True
+            # 二维码至少 80x80，太小的是图标
+            bb = el.bounding_box()
+            if bb and (bb["width"] < 80 or bb["height"] < 80):
+                return True
+        except Exception:
+            pass
+        return False
+
     for sel in selectors:
         try:
-            el = login_page.locator(sel).first
-            if el.count() and el.is_visible(timeout=500):
+            loc = login_page.locator(sel)
+            for i in range(loc.count()):
+                el = loc.nth(i)
+                if not el.is_visible(timeout=300):
+                    continue
+                if _bad(el):
+                    continue
                 buf = el.screenshot()
                 if buf:
                     return base64.b64encode(buf).decode("ascii")
         except Exception:
             continue
-    # 整页兜底：至少让用户看到页面实况
+    # 找不到可靠的登录二维码：返回整页截图（用户至少能看到真实页面自己判断），
+    # 绝不再返回页脚微信码误导用户。
     try:
         buf = login_page.screenshot()
         if buf:

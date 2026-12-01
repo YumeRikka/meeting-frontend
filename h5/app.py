@@ -615,7 +615,11 @@ def admin_accounts_upsert():
     rec["enabled"] = d.get("enabled", rec.get("enabled", True))
     rec["order"] = int(d.get("order", rec.get("order", 999)) or 999)
     rec["capacity"] = capacity
-    rec["host_key"] = host_key
+    # host_key 留空表示不改（编辑账号时前端传空或 ******，不能把已有密钥冲掉）
+    if host_key and host_key != "******":
+        rec["host_key"] = host_key
+    elif "host_key" not in rec:
+        rec["host_key"] = ""
     if d.get("phone") is not None:
         rec["phone"] = d.get("phone", "")
     if d.get("email") is not None:
@@ -837,13 +841,21 @@ def admin_import():
 
 # ---------- 管理员：腾讯会议 API 凭证（网页可改 + 热重载） ----------
 def _mask(s):
-    """脱敏显示：只露前 3 后 2 位，中间用 * 代替；空则返回空。"""
+    """脱敏显示：只露前 3 后 2 位，中间用 * 代替；空则返回空。仅用于 SECRET_KEY。"""
     s = str(s or "")
     if not s:
         return ""
     if len(s) <= 5:
         return s[:1] + "*" * (len(s) - 1)
     return s[:3] + "*" * (len(s) - 5) + s[-2:]
+
+
+def _cred_display(creds):
+    """凭证展示：APPID/SDKID/SECRET_ID 明文，仅 SECRET_KEY 脱敏。"""
+    out = {}
+    for k, v in creds.items():
+        out[k] = _mask(v) if k == "SECRET_KEY" else v
+    return out
 
 
 @app.route("/api/admin/credentials", methods=["GET", "OPTIONS"])
@@ -853,7 +865,7 @@ def admin_credentials_get():
     if not _admin_ok():
         return _err("forbidden", status=403)
     creds = tm.read_credentials()
-    masked = {k: _mask(v) for k, v in creds.items()}
+    masked = _cred_display(creds)
     configured = {k: bool(v) for k, v in creds.items()}
     # 诊断：凭证来源必须看 json 里是否真有值，不能只看文件是否存在（空 {} 会误导）
     jp = os.getenv("CREDENTIALS_PATH") or str(PY / "credentials.json")
@@ -908,7 +920,7 @@ def admin_credentials_post():
         "saved": saved,
         "skipped_masked": skipped_masked,
         "source": "json" if has_json else "env",
-        "credentials": {k: _mask(v) for k, v in creds.items()},
+        "credentials": _cred_display(creds),
         "configured": {k: bool(v) for k, v in creds.items()},
     })
 

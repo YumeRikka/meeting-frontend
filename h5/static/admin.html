@@ -3,7 +3,7 @@
 <head data-page-node-id="xiQj4GDjfbmbcniJQ4NoJ5">
 <meta charset="UTF-8" data-page-node-id="SGyth09BqZ4gfDkiD0ByzC" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" data-page-node-id="nyd68bcHGw3E1Sv5gLMUVU" />
-<title>卡密管理 · v2.3.1</title>
+<title>卡密管理 · v2.4.0</title>
 <style>
   :root { --brand:#07c160; --bg:#f2f3f5; --card:#fff; --text:#1f1f1f; --muted:#888; --danger:#fa5151; --line:#e7e7e7; }
   * { box-sizing: border-box; }
@@ -87,8 +87,8 @@
 <body data-page-node-id="Y8Jfsh8B7K8coCoNupA3Y7">
 <div class="wrap" data-page-node-id="0CYi6ZuGbUCu03QeKQzXtg">
   <div class="version-bar" id="version-bar" data-version="2.3.0" title="当前后台页面版本，改版后会更新；如果看不到新功能，请强制刷新（Ctrl+F5）">
-    <b>卡密管理后台 · v2.3.1</b>
-    <span class="vnote">2026-12-02 更新<br>凭证修复：真校验+保存反馈</span>
+    <b>卡密管理后台 · v2.4.0</b>
+    <span class="vnote">2026-12-02 更新<br>删除账号+凭证明文+登录修复</span>
   </div>
   <div class="card" data-page-node-id="aY96z79M0dxs80zV7G3Qvp">
     <h1 data-page-node-id="1K4Ck6URE7yx2BVvh3eTqh">生成卡密</h1>
@@ -567,6 +567,7 @@ async function loadAccounts(){
           <button data-act="verify" data-uid="${esc(a.userid)}" title="检查这个账号的登录态是否还有效">验证</button>
           <button data-act="edit" data-uid="${esc(a.userid)}" title="修改显示名、登录账号、密码、容量等">编辑</button>
           <button data-act="toggle" data-uid="${esc(a.userid)}" title="${a.enabled ? '停用后该账号不会被用于建会' : '启用后该账号可参与建会'}">${a.enabled ? "停用" : "启用"}</button>
+          <button data-act="del" data-uid="${esc(a.userid)}" style="background:var(--danger)" title="删除这个账号（不可恢复），删除后该账号不再参与建会">删除</button>
         </div>
       </div>`;
     }).join("");
@@ -578,6 +579,7 @@ async function loadAccounts(){
         else if (act === "verify") verifyAcct(uid);
         else if (act === "edit") openAcctModal(uid);
         else if (act === "toggle") toggleAcct(uid);
+        else if (act === "del") deleteAcct(uid);
       };
     });
   }
@@ -633,6 +635,13 @@ async function saveAcct(){
   if (!d.ok){ toast("保存失败", "bad"); alert("保存失败：" + (d.reason || "") + (d.detail ? " " + d.detail : "")); return; }
   $("acct-modal").classList.remove("open");
   toast("账号已保存", "ok");
+  loadAccounts();
+}
+async function deleteAcct(uid){
+  if (!confirm(`确定删除账号 ${uid}？\n\n删除后该账号会从配置中移除，不可恢复。已建的会议记录不受影响。`)) return;
+  const d = await authPost("/api/admin/account/delete", { userid: uid });
+  if (!d.ok){ toast("删除失败", "bad"); alert("删除失败：" + (d.reason || "") + (d.detail ? " " + d.detail : "")); return; }
+  toast("账号已删除", "ok");
   loadAccounts();
 }
 async function toggleAcct(uid){
@@ -763,8 +772,12 @@ async function loadCredentials(){
   catch(e){ $("cred-state").textContent = "读取失败"; return; }
   if (!d.ok){ $("cred-state").textContent = "令牌错误"; return; }
   const c = d.credentials || {}, cfg = d.configured || {};
-  // 输入框一律留空，脱敏值只放 placeholder，避免用户把 357****87 当成真值误存
-  CRED_KEYS.forEach(k => { $("cred-" + k).value = ""; $("cred-" + k).placeholder = cfg[k] ? (c[k] + "（已配置，留空不改）") : "未配置"; });
+  // APPID/SDKID/SECRET_ID 明文回填；SECRET_KEY 只回显脱敏占位（后端会忽略带 * 的值，留空=不改）
+  CRED_KEYS.forEach(k => {
+    const el = $("cred-" + k);
+    if (k === "SECRET_KEY"){ el.value = ""; el.placeholder = cfg[k] ? (c[k] + "（已配置，留空不改）") : "未配置"; }
+    else { el.value = c[k] || ""; el.placeholder = cfg[k] ? "已配置" : "未配置"; }
+  });
   const all = ["APPID","SDKID","SECRET_ID","SECRET_KEY"].every(k => cfg[k]);
   $("cred-state").textContent = all ? "已配置 ✓" : "未配置全";
   $("cred-state").className = "badge " + (all ? "on" : "off");

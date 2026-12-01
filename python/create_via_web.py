@@ -64,8 +64,16 @@ def _state_path(userid):
 
 def load_accounts(path=None):
     """读取 accounts.json：{"accounts":[{"name","userid","account","password"}]}，
-    返回 {userid: {...}}。account=登录标识(手机/邮箱)，password=网页登录密码。"""
-    p = Path(path) if path else (BASE / "accounts.json")
+    返回 {userid: {...}}。account=登录标识(手机/邮箱)，password=网页登录密码。
+
+    路径优先级：显式 path > ACCOUNTS_PATH 环境变量 > BASE/accounts.json。
+    ACCOUNTS_PATH 是网页端保存账号时写的同一个可写卷；容器里 BASE/accounts.json 是只读镜像文件，
+    若不优先读环境变量，网页刚存的密码在登录任务里就读不到（会误报「缺少登录账号/密码」）。"""
+    if path:
+        p = Path(path)
+    else:
+        env_path = os.getenv("ACCOUNTS_PATH")
+        p = Path(env_path) if env_path else (BASE / "accounts.json")
     if not p.exists():
         return {}
     try:
