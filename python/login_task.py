@@ -80,17 +80,48 @@ def _qr_b64(login_page):
 
 
 def _wait_logged_poll(task_id, ctx, login_page, timeout_ms):
-    """轮询登录成功；期间每 2s 刷新二维码到 TASKS[task_id]['qr']。成功返回 True。"""
+    """轮询登录成功；期间每 2s 刷新二维码到 TASKS[task_id]['qr']。成功返回 True。
+
+    关键：扫码成功后腾讯会议默认落在首页，不会自动打开「预定会议」表单页。
+    所以不能只被动等主题输入框出现——必须在登录页消失后，主动点「发起会议 → 预定会议」
+    打开表单来确认登录态（复用 create_via_web._open_scheduler）。
+    """
     deadline = time.time() + timeout_ms / 1000.0
     last_qr = None
+    tried_open_scheduler = False
     while time.time() < deadline:
         sched = cw._pick_scheduler_page(ctx)
         if sched is not None and sched.query_selector(cw._SUBJECT_SEL):
+            _log.info("[login-task] 已确认登录成功（预定会议表单已出现）")
             return True
+
+        # 判断是否还在登录页。若二维码页已消失（用户扫完码），主动打开预定会议表单确认。
+        has_login_page = False
+        for pg in ctx.pages:
+            try:
+                if "about:blank" in (pg.url or ""):
+                    continue
+                if cw._is_login_page(pg):
+                    has_login_page = True
+                    break
+            except Exception:
+                pass
+        if not has_login_page and not tried_open_scheduler:
+            tried_open_scheduler = True
+            with TASK_LOCK:
+                TASKS[task_id]["message"] = "已扫码，正在确认登录态…"
+            try:
+                # 用首页 page 打开预定会议表单（create_via_web 已封装好点击流程）
+                home = next((p for p in ctx.pages if "login.html" not in (p.url or "") and "about:blank" not in (p.url or "")), ctx.pages[0])
+                cw._open_scheduler(ctx, home)
+                _log.info("[login-task] 已主动打开预定会议表单确认登录态")
+            except Exception as e:
+                _log.warning("[login-task] 主动打开表单失败（下轮重试判定）：%s", str(e)[:150])
+                tried_open_scheduler = False  # 允许下轮再试
+
         # 刷新二维码（腾讯二维码会过期）
         try:
             qr = _qr_b64(login_page)
-            # 只更新真二维码小图（<100KB），整页截图兜底不刷新给前端（避免用户误扫）
             if qr and qr != last_qr and len(qr) < 100000:
                 last_qr = qr
                 with TASK_LOCK:
@@ -129,32 +160,23 @@ def _run(task_id, userid, mode):
                     TASKS[task_id]["status"] = "waiting_qr"
                     TASKS[task_id]["message"] = "请在手机上扫码登录"
 
-                # 触发登录页：腾讯会议点「登录」会新开 login.html 页面（不一定是 popup 事件）。
-                # 用「点击后扫 ctx.pages 找 login.html」的方式，比只依赖 expect_popup 更稳。
+                # 直接导航到登录页——比点首页「登录」按钮可靠得多。
+                # 原因：若 profile 里有半失效 cookie，首页登录按钮可能 hidden，点了没反应；
+                # 而点按钮新开 login.html 也不一定触发 popup 事件，导致抓不到登录页、二维码一直为空。
+                # 登录页 URL 是固定的，直接 goto 最稳。
                 login_page = page
+                login_url = "https://meeting.tencent.com/login.html?redirect_link=https%3A%2F%2Fmeeting.tencent.com%2F"
                 try:
-                    with ctx.expect_popup(timeout=6000) as pop:
-                        try:
-                            page.locator(".action-button.login").first.click(timeout=8000)
-                        except Exception:
-                            try:
-                                page.get_by_text("登录", exact=True).first.click(timeout=5000)
-                            except Exception:
-                                pass
-                    login_page = pop.value
-                    _log.info("[login-task] 检测到登录弹窗：%s", login_page.url)
-                except Exception:
-                    # 没触发 popup 事件：等一下，从所有页面里找 login.html
-                    try:
-                        page.eval_on_selector(".action-button.login", "e=>e.click()")
-                    except Exception:
-                        pass
-                    page.wait_for_timeout(2500)
+                    page.goto(login_url, wait_until="domcontentloaded", timeout=60000)
+                    login_page = page
+                    _log.info("[login-task] 直接打开登录页：%s", login_page.url)
+                except Exception as e:
+                    _log.warning("[login-task] 直接打开登录页失败：%s，回退点按钮", str(e)[:120])
+                    # 兜底：从已有页面找 login.html
                     for pg in ctx.pages:
                         if "login.html" in pg.url or "/login" in pg.url:
                             login_page = pg
                             break
-                    _log.info("[login-task] 登录页切换为：%s", login_page.url)
 
                 # 初始二维码：canvas 渲染需要时间，重试最多 8 次（~8 秒）
                 try:
