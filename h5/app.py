@@ -32,6 +32,7 @@ import cards
 import tencent_meeting as tm
 import login_task
 import parse_meeting
+import timeutil
 from dotenv import load_dotenv
 
 # 载入配置：优先 h5/.env，再回退 python/.env（复用腾讯会议凭证与多账号配置）
@@ -194,7 +195,7 @@ def _emit_progress(task_id, index, message):
 
 def _fmt_ts(ts):
     try:
-        return time.strftime("%m-%d %H:%M", time.localtime(int(ts)))
+        return timeutil.fmt_cn(ts, "%m-%d %H:%M")
     except Exception:
         return str(ts)
 
@@ -321,6 +322,7 @@ def meeting_create_from_text():
     subject = parsed["subject"]
     start = int(parsed["start"])
     duration = int(parsed["duration"])
+    logger.info("[文字建会] 解析时间=%s 时长=%d分", timeutil.fmt_cn(start), duration)
 
     is_admin = _is_admin_code(code)
     if is_admin:

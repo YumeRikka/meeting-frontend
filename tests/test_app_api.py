@@ -9,6 +9,7 @@ import sys
 import tempfile
 import time
 import unittest
+from datetime import datetime
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 for _d in ("h5", "python"):
@@ -17,6 +18,7 @@ for _d in ("h5", "python"):
 import cards
 import tencent_meeting as tm
 import app as flask_app
+import timeutil
 
 ADMIN_TOKEN = "TESTADMINTOKEN123"
 
@@ -107,6 +109,33 @@ class TestFlaskAPI(unittest.TestCase):
         mr = self.client.get(f"/api/meetings?code={code}").get_json()
         self.assertEqual(len(mr["meetings"]), 1)
         self.assertEqual(mr["meetings"][0]["meeting_code"], "123456789")
+
+    def test_create_from_text_uses_beijing_ts(self):
+        captured = {}
+
+        def _capture(subject, start_ts, duration, prefer="web", on_progress=None):
+            captured["start"] = int(start_ts)
+            captured["duration"] = int(duration)
+            return self._fake_ok(subject, start_ts, duration, prefer=prefer, on_progress=on_progress)
+
+        tm.create_meeting_smart = _capture
+        code = self._make_card()
+        year = timeutil.now_cn().year
+        r = self.client.post(
+            "/api/meeting/create_from_text",
+            json={"code": code, "text": f"会议名称：时区验证\n会议时间：8月16日 18:00-19:00"},
+        )
+        self.assertTrue(r.get_json()["ok"], msg=r.get_json())
+        task_id = r.get_json()["task_id"]
+        done = self._wait_progress(task_id)
+        self.assertIsNotNone(done, "文字建会任务未在预期时间内完成")
+        self.assertTrue(done["ok"], msg=done.get("error"))
+
+        expected = timeutil.naive_cn_to_ts(datetime(year, 8, 16, 18, 0))
+        self.assertEqual(captured.get("start"), expected)
+        self.assertEqual(captured.get("duration"), 60)
+        mr = self.client.get(f"/api/meetings?code={code}").get_json()
+        self.assertEqual(mr["meetings"][0]["start"], expected)
 
     # ---- admin 接口 ----
     def test_admin_create_and_delete(self):

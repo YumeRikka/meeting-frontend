@@ -21,6 +21,8 @@ from pathlib import Path
 from datetime import datetime
 from contextlib import contextmanager
 
+import timeutil
+
 try:
     from playwright.sync_api import sync_playwright
 except ImportError:
@@ -158,7 +160,7 @@ def _safe_accept(dialog):
 
 def _fmt_dt(ts):
     """时间戳 -> 网页 datetime-local 需要的 'YYYY-MM-DDTHH:MM'。"""
-    d = datetime.fromtimestamp(int(ts))
+    d = timeutil.ts_to_cn_dt(ts)
     return d.strftime("%Y-%m-%dT%H:%M")
 
 
@@ -747,8 +749,8 @@ def _set_time(sched, start_ts, end_ts, on_progress=None):
     elif int(end_ts) - int(start_ts) < MIN_DURATION:
         end_ts = int(start_ts) + MIN_DURATION
 
-    start_dt = datetime.fromtimestamp(int(start_ts))
-    end_dt = datetime.fromtimestamp(int(end_ts))
+    start_dt = timeutil.ts_to_cn_dt(start_ts)
+    end_dt = timeutil.ts_to_cn_dt(end_ts)
 
     s_date = start_dt.strftime("%Y/%m/%d")
     e_date = end_dt.strftime("%Y/%m/%d")
@@ -1552,7 +1554,7 @@ if __name__ == "__main__":
         end_ts = start_ts + 3600  # 1 小时时长
         subject = f"自动化测试会议-{int(now)}"
         print(f"[test] 账号={uid} 主题={subject}")
-        print(f"[test] 时间：{datetime.fromtimestamp(start_ts).strftime('%Y/%m/%d %H:%M')} - {datetime.fromtimestamp(end_ts).strftime('%H:%M')}")
+        print(f"[test] 时间：{timeutil.fmt_cn(start_ts, '%Y/%m/%d %H:%M')} - {timeutil.fmt_cn(end_ts, '%H:%M')}")
         result = create_meeting(uid, subject, start_ts, end_ts, host_key="225800", headless=False)
         print(f"\n[test] ✅ 建会成功！")
         print(f"  会议号：{result['code']}")

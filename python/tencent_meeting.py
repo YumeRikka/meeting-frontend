@@ -12,6 +12,8 @@ from pathlib import Path
 import logging
 from dotenv import load_dotenv
 
+import timeutil
+
 # 模块日志器：app.py 已配置 root logger（控制台+文件双写），
 # 这里用子 logger 自动继承，预检/选账号等关键节点都会落盘到 app.log。
 _log = logging.getLogger("tm")
@@ -552,8 +554,8 @@ def _fmt_meeting(m):
     """把会议列表项压缩成一行可读文本，便于日志展示冲突来源。"""
     subj = m.get("subject") or ""
     try:
-        s = time.strftime("%m-%d %H:%M", time.localtime(int(m.get("start_time") or 0)))
-        e = time.strftime("%m-%d %H:%M", time.localtime(int(m.get("end_time") or 0)))
+        s = timeutil.fmt_cn(m.get("start_time") or 0, "%m-%d %H:%M")
+        e = timeutil.fmt_cn(m.get("end_time") or 0, "%m-%d %H:%M")
     except (TypeError, ValueError):
         s = e = "?"
     code = m.get("meeting_code", "")
@@ -729,8 +731,7 @@ def _get_create_via_web():
             mod = importlib.reload(_CWV_MOD)
             _CWV_MOD = mod
             _CWV_MTIME = cur_mtime
-            import time as _t
-            print(f"[reload] create_via_web.py 已热更新（mtime={_t.strftime('%H:%M:%S', _t.localtime(cur_mtime))}）")
+            print(f"[reload] create_via_web.py 已热更新（mtime={timeutil.fmt_cn(cur_mtime, '%H:%M:%S')}）")
             return mod
         except Exception as e:
             print(f"[warn] 热更新 create_via_web 失败，沿用旧模块: {e}")

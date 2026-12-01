@@ -16,11 +16,13 @@
 import re
 from datetime import datetime, timedelta
 
+import timeutil
+
 
 # ---------- 时间解析 ----------
 
 def parse_start_time(text):
-    now = datetime.now()
+    now = timeutil.now_cn()
     base = now.date()
     if "后天" in text:
         base = base + timedelta(days=2)
@@ -37,7 +39,7 @@ def parse_start_time(text):
     # 分钟部分：不能吃「小时/分钟」前的数字，也不能只吃长数字的一部分
     mt = re.search(r"(\d{1,2})\s*[:：点]\s*(\d{1,2})?(?![0-9])(?!\s*(小时|分钟))", text)
     if not mt:
-        return int(now.timestamp()) + 120  # 没识别到时间 → 默认现在+2分钟
+        return timeutil.naive_cn_to_ts(now + timedelta(minutes=2))  # 没识别到时间 → 默认现在+2分钟
     h = int(mt.group(1))
     mi = int(mt.group(2)) if mt.group(2) else 0
     if mi == 0 and "半" in text:
@@ -53,7 +55,7 @@ def parse_start_time(text):
         dt = datetime(int(md.group(1)), int(md.group(2)), int(md.group(3)), h, mi)
     else:
         dt = datetime(base.year, base.month, base.day, h, mi)
-    return int(dt.timestamp())
+    return timeutil.naive_cn_to_ts(dt)
 
 
 def parse_duration(text):
@@ -69,7 +71,7 @@ def parse_duration(text):
 
 def parse_time_label(s):
     """解析起止时间段写法，如「8月13日 11:00-12:00」。时长 = 结束 - 开始。"""
-    now = datetime.now()
+    now = timeutil.now_cn()
     mm = re.search(r"(\d{1,2})\s*月", s)
     dd = re.search(r"(\d{1,2})\s*日", s)
     iso = re.search(r"(\d{4})-(\d{2})-(\d{2})", s)
@@ -101,7 +103,7 @@ def parse_time_label(s):
     else:
         start = now + timedelta(minutes=2)
         duration = 30
-    return int(start.timestamp()), duration
+    return timeutil.naive_cn_to_ts(start), duration
 
 
 def _extract_labeled(text):

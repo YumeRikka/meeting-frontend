@@ -12,6 +12,7 @@ services:
       - "6080:6080"            # noVNC 网页虚拟桌面
     environment:
       - CARDS_DB=/app/data/cards.db
+      - TZ=Asia/Shanghai
       - DISPLAY=:99
       - ACCOUNTS_PATH=/app/data/config/accounts.json
       - SETTINGS_PATH=/app/data/config/settings.json
