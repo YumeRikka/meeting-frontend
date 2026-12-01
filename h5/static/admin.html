@@ -3,7 +3,7 @@
 <head data-page-node-id="xiQj4GDjfbmbcniJQ4NoJ5">
 <meta charset="UTF-8" data-page-node-id="SGyth09BqZ4gfDkiD0ByzC" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" data-page-node-id="nyd68bcHGw3E1Sv5gLMUVU" />
-<title>卡密管理</title>
+<title>卡密管理 · v2.2.0</title>
 <style>
   :root { --brand:#07c160; --bg:#f2f3f5; --card:#fff; --text:#1f1f1f; --muted:#888; --danger:#fa5151; --line:#e7e7e7; }
   * { box-sizing: border-box; }
@@ -77,10 +77,19 @@
   .toast.show { opacity:1; }
   .toast.ok { background:var(--brand); }
   .toast.bad { background:var(--danger); }
+  .version-bar { display:flex; align-items:center; justify-content:space-between; gap:12px;
+    background:linear-gradient(135deg,#07c160,#06a550); color:#fff; border-radius:10px;
+    padding:10px 14px; margin-bottom:14px; font-size:13px; box-shadow:0 2px 8px rgba(7,193,96,.22); }
+  .version-bar b { font-size:15px; letter-spacing:.3px; }
+  .version-bar .vnote { opacity:.92; font-size:12px; text-align:right; }
 </style>
 </head>
 <body data-page-node-id="Y8Jfsh8B7K8coCoNupA3Y7">
 <div class="wrap" data-page-node-id="0CYi6ZuGbUCu03QeKQzXtg">
+  <div class="version-bar" id="version-bar" data-version="2.2.0" title="当前后台页面版本，改版后会更新；如果看不到新功能，请强制刷新（Ctrl+F5）">
+    <b>卡密管理后台 · v2.2.0</b>
+    <span class="vnote">2026-12-01 更新<br>令牌验证绑定 + 按钮提示</span>
+  </div>
   <div class="card" data-page-node-id="aY96z79M0dxs80zV7G3Qvp">
     <h1 data-page-node-id="1K4Ck6URE7yx2BVvh3eTqh">生成卡密</h1>
     <label data-page-node-id="NDCDpNCs0v1I8YHiT3LEXg">管理员令牌（ADMIN_TOKEN）</label>
