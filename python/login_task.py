@@ -33,14 +33,14 @@ def _qr_b64(login_page):
     """
     if cw is None:
         return None
-    # 只认登录弹窗/二维码容器内的元素，且排除 footer 与公众号图
+    # 腾讯会议登录页(login.html)的真实二维码：168x168 canvas，父容器 class 含 "qr-code-wrapper"/"UnifiedCode"。
+    # 其他所有 img/canvas 都是装饰图或页脚微信码，必须排除。
     selectors = [
-        "iframe canvas",
-        '[class*="login"] iframe', '[class*="login"] canvas',
-        '[class*="qrcode"] canvas', '[class*="qr-code"] canvas',
-        ".qrcode img", ".qr-code img", ".qrcode", ".qr-code",
-        'img[src*="qrcode"]:not([src*="footer"])',
-        'img[alt*="二维码"]',
+        '[class*="qr-code-wrapper"] canvas',
+        '[class*="qrcode-wrapper"] canvas',
+        '[class*="UnifiedCode"] canvas',
+        '[class*="qr-code"] canvas',
+        '[class*="qrcode"] canvas',
     ]
 
     def _bad(el):
@@ -75,14 +75,7 @@ def _qr_b64(login_page):
                     return base64.b64encode(buf).decode("ascii")
         except Exception:
             continue
-    # 找不到可靠的登录二维码：返回整页截图（用户至少能看到真实页面自己判断），
-    # 绝不再返回页脚微信码误导用户。
-    try:
-        buf = login_page.screenshot()
-        if buf:
-            return base64.b64encode(buf).decode("ascii")
-    except Exception:
-        return None
+    # 找不到登录二维码就返回 None，让前端显示"等待二维码"而不是拿整页截图/页脚微信码误导用户。
     return None
 
 
@@ -97,7 +90,8 @@ def _wait_logged_poll(task_id, ctx, login_page, timeout_ms):
         # 刷新二维码（腾讯二维码会过期）
         try:
             qr = _qr_b64(login_page)
-            if qr and qr != last_qr:
+            # 只更新真二维码小图（<100KB），整页截图兜底不刷新给前端（避免用户误扫）
+            if qr and qr != last_qr and len(qr) < 100000:
                 last_qr = qr
                 with TASK_LOCK:
                     TASKS[task_id]["qr"] = qr
@@ -135,26 +129,42 @@ def _run(task_id, userid, mode):
                     TASKS[task_id]["status"] = "waiting_qr"
                     TASKS[task_id]["message"] = "请在手机上扫码登录"
 
-                # 触发登录弹窗（腾讯会议网页端通常弹出 passport 窗口）
+                # 触发登录页：腾讯会议点「登录」会新开 login.html 页面（不一定是 popup 事件）。
+                # 用「点击后扫 ctx.pages 找 login.html」的方式，比只依赖 expect_popup 更稳。
                 login_page = page
                 try:
-                    with ctx.expect_popup(timeout=8000) as pop:
+                    with ctx.expect_popup(timeout=6000) as pop:
                         try:
-                            page.get_by_text("登录", exact=True).first.click(timeout=15000)
+                            page.locator(".action-button.login").first.click(timeout=8000)
                         except Exception:
-                            pass
+                            try:
+                                page.get_by_text("登录", exact=True).first.click(timeout=5000)
+                            except Exception:
+                                pass
                     login_page = pop.value
-                    _log.info("[login-task] 检测到登录弹窗，切换至弹窗页")
+                    _log.info("[login-task] 检测到登录弹窗：%s", login_page.url)
                 except Exception:
-                    _log.info("[login-task] 未检测到弹窗，使用当前页登录")
-                    login_page = page
+                    # 没触发 popup 事件：等一下，从所有页面里找 login.html
+                    try:
+                        page.eval_on_selector(".action-button.login", "e=>e.click()")
+                    except Exception:
+                        pass
+                    page.wait_for_timeout(2500)
+                    for pg in ctx.pages:
+                        if "login.html" in pg.url or "/login" in pg.url:
+                            login_page = pg
+                            break
+                    _log.info("[login-task] 登录页切换为：%s", login_page.url)
 
-                # 初始二维码
+                # 初始二维码：canvas 渲染需要时间，重试最多 8 次（~8 秒）
                 try:
-                    qr = _qr_b64(login_page)
-                    if qr:
-                        with TASK_LOCK:
-                            TASKS[task_id]["qr"] = qr
+                    for _ in range(8):
+                        qr = _qr_b64(login_page)
+                        if qr and len(qr) < 100000:  # 真二维码小图；大图说明是整页截图兜底，继续等
+                            with TASK_LOCK:
+                                TASKS[task_id]["qr"] = qr
+                            break
+                        login_page.wait_for_timeout(1000)
                 except Exception:
                     pass
 
