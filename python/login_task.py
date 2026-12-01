@@ -80,54 +80,69 @@ def _qr_b64(login_page):
 
 
 def _wait_logged_poll(task_id, ctx, login_page, timeout_ms):
-    """轮询登录成功；期间每 2s 刷新二维码到 TASKS[task_id]['qr']。成功返回 True。
+    """轮询登录成功；期间刷新二维码到 TASKS[task_id]['qr']。成功返回 True。
 
     关键：扫码成功后腾讯会议默认落在首页，不会自动打开「预定会议」表单页。
-    所以不能只被动等主题输入框出现——必须在登录页消失后，主动点「发起会议 → 预定会议」
-    打开表单来确认登录态（复用 create_via_web._open_scheduler）。
+    所以不能只被动等主题输入框出现——必须主动点「发起会议 → 预定会议」打开表单确认登录态。
+
+    两个历史坑：
+      1. 旧二维码 tab 可能残留，导致「还有登录页」被误判成还没扫码；
+      2. 只尝试打开一次表单，遇到 React 渲染慢就会超时。
+    因此这里按 URL 找首页，并每 6 秒重试一次打开表单，直到表单出现或整体超时。
     """
     deadline = time.time() + timeout_ms / 1000.0
     last_qr = None
-    tried_open_scheduler = False
+    last_scheduler_try = 0.0
     while time.time() < deadline:
         sched = cw._pick_scheduler_page(ctx)
         if sched is not None and sched.query_selector(cw._SUBJECT_SEL):
             _log.info("[login-task] 已确认登录成功（预定会议表单已出现）")
             return True
 
-        # 判断是否还在登录页。若二维码页已消失（用户扫完码），主动打开预定会议表单确认。
-        has_login_page = False
+        # 刷新二维码：从任意真正还在登录页的 tab 抓，避免旧 login_page 被关闭/跳转后抓不到。
+        qr_page = None
         for pg in ctx.pages:
             try:
                 if "about:blank" in (pg.url or ""):
                     continue
                 if cw._is_login_page(pg):
-                    has_login_page = True
+                    qr_page = pg
                     break
             except Exception:
                 pass
-        if not has_login_page and not tried_open_scheduler:
-            tried_open_scheduler = True
-            with TASK_LOCK:
-                TASKS[task_id]["message"] = "已扫码，正在确认登录态…"
+        if qr_page is not None:
             try:
-                # 用首页 page 打开预定会议表单（create_via_web 已封装好点击流程）
-                home = next((p for p in ctx.pages if "login.html" not in (p.url or "") and "about:blank" not in (p.url or "")), ctx.pages[0])
+                qr = _qr_b64(qr_page)
+                if qr and qr != last_qr and len(qr) < 100000:
+                    last_qr = qr
+                    with TASK_LOCK:
+                        TASKS[task_id]["qr"] = qr
+            except Exception:
+                pass
+
+        # 找扫码后落到的首页/非登录页。只看 URL，避免残留登录文案把首页误判成登录页。
+        home = None
+        for pg in ctx.pages:
+            try:
+                u = pg.url or ""
+                if "about:blank" in u or "login.html" in u or "/login" in u:
+                    continue
+                home = pg
+                break
+            except Exception:
+                pass
+
+        now = time.time()
+        if home is not None and now - last_scheduler_try >= 6:
+            last_scheduler_try = now
+            with TASK_LOCK:
+                if TASKS[task_id].get("message") != "已扫码，正在确认登录态…":
+                    TASKS[task_id]["message"] = "已扫码，正在确认登录态…"
+            try:
                 cw._open_scheduler(ctx, home)
                 _log.info("[login-task] 已主动打开预定会议表单确认登录态")
             except Exception as e:
-                _log.warning("[login-task] 主动打开表单失败（下轮重试判定）：%s", str(e)[:150])
-                tried_open_scheduler = False  # 允许下轮再试
-
-        # 刷新二维码（腾讯二维码会过期）
-        try:
-            qr = _qr_b64(login_page)
-            if qr and qr != last_qr and len(qr) < 100000:
-                last_qr = qr
-                with TASK_LOCK:
-                    TASKS[task_id]["qr"] = qr
-        except Exception:
-            pass
+                _log.warning("[login-task] 主动打开表单失败（下轮重试）：%s", str(e)[:150])
         time.sleep(2)
     return False
 
