@@ -85,10 +85,57 @@
   .prog-step { font-size:13px; color:var(--muted); min-height:18px; margin-bottom:14px; }
   .prog-bar { height:8px; background:#eee; border-radius:6px; overflow:hidden; }
   .prog-bar > i { display:block; height:100%; width:0; background:var(--brand); border-radius:6px; transition:width .35s ease; }
+
+  /* 版本号条（与管理员后台一致，方便确认是否更新） */
+  .version-bar { display:flex; align-items:center; justify-content:space-between; gap:12px;
+    background:linear-gradient(135deg,#07c160,#06a550); color:#fff; border-radius:10px;
+    padding:10px 14px; margin-bottom:14px; font-size:13px; box-shadow:0 2px 8px rgba(7,193,96,.22); }
+  .version-bar b { font-size:15px; letter-spacing:.3px; }
+  .version-bar .vnote { opacity:.92; font-size:12px; text-align:right; }
+
+  /* 卡密绑定区（与管理员后台一致） */
+  .bind-row { display:flex; gap:8px; align-items:stretch; }
+  .bind-row input { flex:1; min-width:0; }
+  .bind-row button { width:auto; margin:0; padding:0 14px; white-space:nowrap; font-size:14px; }
+  .bind-state { font-size:13px; min-height:18px; margin-top:8px; color:var(--muted); line-height:1.5; }
+  .bind-state.ok { color:var(--brand); font-weight:600; }
+  .bind-state.bad { color:var(--danger); font-weight:600; }
+  label.remember { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--muted); margin:10px 0 0; }
+  label.remember input { width:auto; margin:0; }
+  button.mini { width:auto; margin:8px 0 0; padding:7px 12px; font-size:12px; font-weight:400; }
+  .toast { position:fixed; left:50%; top:16px; transform:translateX(-50%); background:#32353a; color:#fff;
+    padding:10px 18px; border-radius:9px; font-size:14px; z-index:99; max-width:90%; text-align:center;
+    box-shadow:0 4px 16px rgba(0,0,0,.2); opacity:0; pointer-events:none; transition:opacity .2s; }
+  .toast.show { opacity:1; }
+  .toast.ok { background:var(--brand); }
+  .toast.bad { background:var(--danger); }
+  table { width:100%; border-collapse:collapse; font-size:12px; }
+  th, td { text-align:left; padding:7px 4px; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:600; }
+  .mc-cancel { width:auto; margin:0; padding:5px 9px; font-size:12px; font-weight:400; background:var(--danger); }
 </style>
 </head>
 <body>
 <div class="wrap">
+  <div class="version-bar" id="version-bar" data-version="2.1.0" title="当前页面版本；看不到新功能请强制刷新（Ctrl+F5）或清缓存">
+    <b>会议创建 · v2.1.0</b>
+    <span class="vnote">2026-12-03 更新<br>全局卡密绑定 + 手机复制修复</span>
+  </div>
+
+  <!-- 全局卡密绑定区：创建会议 / 文字建会 / 取消会议共用一次绑定 -->
+  <div class="card">
+    <h1>① 绑定卡密</h1>
+    <div class="bind-row">
+      <input id="card" placeholder="卡密，如 ABCD-EFGH-JKLM" autocomplete="off"
+             title="输入你拿到的卡密，点右边「验证并绑定」确认有效" />
+      <button class="ghost" id="btn-verify" title="验证卡密是否有效并绑定；三个功能共用这一张卡，验证一次即可">验证并绑定</button>
+    </div>
+    <div class="bind-state" id="bind-state"></div>
+    <label class="remember"><input type="checkbox" id="remember" checked title="勾选后卡密保存在本机浏览器，下次打开自动绑定" /> 记住此卡密（下次自动绑定，本机浏览器保存）</label>
+    <button class="mini ghost" id="btn-clear" style="display:none" title="删除本机保存的卡密，公共电脑上建议点它">清除记住的卡密</button>
+    <div class="info" id="card-info"></div>
+  </div>
+
   <div class="tabs">
     <div class="tab active" data-tab="create">创建会议</div>
     <div class="tab" data-tab="text">文字建会</div>
@@ -97,14 +144,6 @@
 
   <!-- 创建 -->
   <div class="panel active" id="panel-create">
-    <div class="card">
-      <h1>① 输入卡密</h1>
-      <input id="card" placeholder="卡密，如 ABCD-EFGH-JKLM" autocomplete="off" />
-      <button class="ghost" id="btn-verify">验证卡密</button>
-      <button class="ghost" id="btn-clear" style="display:none;margin-top:8px;font-size:13px;">清除已保存卡密</button>
-      <div class="info" id="card-info"></div>
-    </div>
-
     <div class="card hidden" id="create-form">
       <h1>② 填写会议</h1>
       <label>会议主题</label>
@@ -133,24 +172,16 @@
   <div class="panel" id="panel-cancel">
     <div class="card">
       <h1>取消会议</h1>
-      <label>卡密</label>
-      <input id="c-card" placeholder="你的卡密" autocomplete="off" />
+      <div class="info" style="margin-top:0">使用顶部已绑定的卡密：<b id="cancel-bound-card">未绑定</b></div>
       <label>会议号（9 位）</label>
       <input id="c-code" placeholder="如 662-505-003" autocomplete="off" />
-      <button id="btn-cancel">取消会议</button>
+      <button id="btn-cancel" title="用当前绑定的卡密取消指定会议号的会议">取消会议</button>
       <div class="info" id="cancel-info"></div>
     </div>
   </div>
 
   <!-- 文字建会 -->
   <div class="panel" id="panel-text">
-    <div class="card">
-      <h1>① 输入卡密</h1>
-      <input id="t-card" placeholder="卡密，如 ABCD-EFGH-JKLM" autocomplete="off" />
-      <button class="ghost" id="btn-t-verify">验证卡密</button>
-      <div class="info" id="t-card-info"></div>
-    </div>
-
     <div class="card hidden" id="text-form">
       <h1>② 粘贴会议信息</h1>
       <label>格式示例（会议名称 / 会议时间 各一行）</label>
@@ -247,6 +278,35 @@ function fmtInvite(inv) {
   return s;
 }
 
+// 复制文本：优先 Clipboard API，失败回退 execCommand（手机浏览器 / 微信内置浏览器可用）
+async function copyText(text){
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch(e){}
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;";
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    ta.setSelectionRange(0, ta.value.length);
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    return ok;
+  } catch(e){ return false; }
+}
+async function copyInvite(btnId, boxId){
+  const btn = $(btnId);
+  const ok = await copyText($(boxId).textContent);
+  btn.textContent = ok ? "已复制 ✓" : "复制失败，请长按文本";
+  if (!ok) toast("自动复制失败，请长按邀请文本手动复制", "bad");
+  setTimeout(() => { btn.textContent = "复制邀请信息"; }, ok ? 1500 : 3000);
+}
+
 // ---------- 滚轮时间选择器 ----------
 function openPicker(initialTs, cb) {
   const dates = [];
@@ -330,47 +390,87 @@ document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
   $("panel-" + t.dataset.tab).classList.add("active");
 });
 
-// ---------- 卡密校验 + 记住登录态（localStorage） ----------
+// ---------- 卡密绑定 + 记住（与管理员后台一致，三个 tab 共用一次绑定） ----------
 const LS_CARD = "mkb_card_v1";
-function saveCard(code){ try { localStorage.setItem(LS_CARD, code); } catch(e){} }
+function saveCard(code){
+  try {
+    if ($("remember").checked) localStorage.setItem(LS_CARD, code);
+    else localStorage.removeItem(LS_CARD);
+  } catch(e){}
+}
 function loadCard(){ try { return localStorage.getItem(LS_CARD) || ""; } catch(e){ return ""; } }
 function clearCard(){ try { localStorage.removeItem(LS_CARD); } catch(e){} }
-function syncCards(code){ $("card").value = code; $("c-card").value = code; $("t-card").value = code; }
+function syncCards(code){
+  $("card").value = code;
+  $("cancel-bound-card").textContent = code || "未绑定";
+}
+function setBindState(msg, type){
+  const el = $("bind-state");
+  el.className = "bind-state" + (type ? " " + type : "");
+  el.textContent = msg;
+}
+let _toastTimer = null;
+function toast(msg, type){
+  let t = $("toast");
+  if (!t){ t = document.createElement("div"); t.id = "toast"; t.className = "toast"; document.body.appendChild(t); }
+  t.textContent = msg;
+  t.className = "toast show" + (type ? " " + type : "");
+  clearTimeout(_toastTimer);
+  _toastTimer = setTimeout(() => { t.className = "toast"; }, 2600);
+}
 
-function renderCardInfo(data, infoId) {
-  infoId = infoId || "card-info";
+function renderCardInfo(data) {
   const exp = data.expires_at ? new Date(data.expires_at * 1000).toLocaleDateString() : "长期有效";
   const maxMin = data.max_duration_min || 180;
   const maxH = Math.floor(maxMin / 60);
   const remainTxt = (data.remaining >= 999999) ? "无限" : data.remaining;
   const quotaTxt = (data.quota >= 999999) ? "无限" : data.quota;
   const hint = (data.remaining >= 999999) ? "（管理员密钥）" : "";
-  $(infoId).innerHTML = `<span class="ok">卡密有效${hint}</span><br>剩余次数：<b>${remainTxt}</b> / ${quotaTxt}　有效期至：<b>${exp}</b><br>单次最长：<b>${maxH} 小时</b>`;
+  $("card-info").innerHTML = `剩余次数：<b>${remainTxt}</b> / ${quotaTxt}　有效期至：<b>${exp}</b><br>单次最长：<b>${maxH} 小时</b>${hint}`;
 }
 
 const CARD_MSG = { not_found:"卡密不存在", disabled:"卡密已停用", expired:"卡密已过期", no_quota:"卡密次数已用完" };
 
-// verifyCard：校验卡密并展开表单。
-// opts: { prefillTime, silent, infoId(默认 card-info), formIds(默认 ["create-form"]) }
+// 校验并绑定卡密；成功后创建会议/文字建会/取消会议三个 tab 共用。
+// opts: { prefillTime, silent, formIds }
 async function verifyCard(code, opts = {}) {
-  const { prefillTime = true, silent = false, infoId = "card-info", formIds = ["create-form"] } = opts;
+  const { prefillTime = true, silent = false, formIds = ["create-form", "text-form"] } = opts;
   code = (code || "").trim().toUpperCase();
-  if (!code) { if (!silent) $(infoId).innerHTML = `<span class="bad">请输入卡密</span>`; return false; }
-  const { data } = await api("/api/card/verify", { code });
+  if (!code) {
+    if (!silent){ setBindState("✗ 请先输入卡密", "bad"); toast("请先输入卡密", "bad"); }
+    return false;
+  }
+  if (!silent) setBindState("正在验证…");
+  let data;
+  try {
+    const r = await api("/api/card/verify", { code });
+    data = r.data;
+  } catch(e) {
+    if (!silent){ setBindState("✗ 连不上后端，检查 api.rikka.com.cn 是否可访问", "bad"); toast("连不上后端", "bad"); }
+    return false;
+  }
   if (!data.ok) {
+    currentCard = "";
     clearCard();
     $("btn-clear").style.display = "none";
-    if (!silent) {
-      $(infoId).innerHTML = `<span class="bad">${CARD_MSG[data.reason] || "验证失败"}</span>`;
-      formIds.forEach(id => $(id).classList.add("hidden"));
+    formIds.forEach(id => $(id).classList.add("hidden"));
+    syncCards("");
+    if (!silent){
+      const msg = CARD_MSG[data.reason] || (data.reason && data.reason.indexOf("http_") === 0 ? "后端暂时不可用" : "验证失败");
+      setBindState("✗ " + msg + "，请检查卡密后重新绑定", "bad");
+      toast(msg, "bad");
     }
     return false;
   }
   currentCard = code;
   saveCard(code);
-  syncCards(code);
   $("btn-clear").style.display = "block";
-  renderCardInfo(data, infoId);
+  syncCards(code);
+  renderCardInfo(data);
+  if (!silent){
+    setBindState("✓ 卡密有效，已绑定（创建会议 / 文字建会 / 取消会议共用）", "ok");
+    toast("卡密已绑定", "ok");
+  }
   if (prefillTime) {
     startTs = defaultStart();
     endTs = startTs + 10800;
@@ -382,30 +482,36 @@ async function verifyCard(code, opts = {}) {
   return true;
 }
 
-$("btn-verify").onclick = async () => {
-  await verifyCard($("card").value);
-};
+$("btn-verify").onclick = async () => { await verifyCard($("card").value); };
+// 改卡密后清掉旧的绑定状态，提醒重新点验证（与管理员后台一致）
+$("card").addEventListener("input", () => {
+  if ($("card").value.trim().toUpperCase() !== currentCard)
+    setBindState("卡密已修改，请点「验证并绑定」重新确认");
+});
 
-// 清除已保存卡密（共用设备 / 换卡时使用）
+// 清除记住的卡密（共用设备 / 换卡时使用）
 $("btn-clear").onclick = () => {
   clearCard();
-  $("card").value = ""; $("c-card").value = ""; $("t-card").value = "";
+  $("card").value = "";
   currentCard = "";
   $("btn-clear").style.display = "none";
-  $("create-form").classList.add("hidden");
-  $("create-result").classList.add("hidden");
-  $("text-form").classList.add("hidden");
-  $("text-result").classList.add("hidden");
-  $("card-info").innerHTML = ""; $("t-card-info").innerHTML = "";
+  ["create-form","create-result","text-form","text-result","my-meetings"].forEach(id => $(id).classList.add("hidden"));
+  $("card-info").innerHTML = "";
+  syncCards("");
+  setBindState("已清除卡密，请重新输入并绑定");
+  toast("已清除本机保存的卡密", "ok");
 };
 
-// 页面加载：若已记住卡密，自动回填并校验（三个 tab 共用同一张卡，免去重复输入）
+// 页面加载：自动回填记住的卡密并验证一次，三个 tab 不再各自重复输入
 (function autoRestore(){
   const saved = loadCard();
   if (saved) {
+    $("remember").checked = true;
+    $("btn-clear").style.display = "block";
     syncCards(saved);
-    verifyCard(saved, { prefillTime: true });                                                    // 创建会议 tab
-    verifyCard(saved, { prefillTime: false, infoId: "t-card-info", formIds: ["text-form"] });    // 文字建会 tab 同样记住卡密
+    verifyCard(saved, { prefillTime: true });
+  } else {
+    setBindState("输入卡密后点「验证并绑定」，一次绑定三个功能都能用");
   }
 })();
 
@@ -479,12 +585,7 @@ $("btn-create").onclick = async () => {
   pollTask(r1.data.task_id, "create-info", "invite-box", "create-result");
 };
 
-$("btn-copy").onclick = () => {
-  const text = $("invite-box").textContent;
-  if (navigator.clipboard) navigator.clipboard.writeText(text);
-  $("btn-copy").textContent = "已复制 ✓";
-  setTimeout(() => $("btn-copy").textContent = "复制邀请信息", 1500);
-};
+$("btn-copy").onclick = () => copyInvite("btn-copy", "invite-box");
 
 // ---------- 我的会议（历史 / 取消） ----------
 function fmtMc(mc){ return String(mc).replace(/\D/g, "").padStart(9, "0").replace(/(\d{3})(\d{3})(\d{3})/, "$1-$2-$3"); }
@@ -520,9 +621,9 @@ async function cancelMyMeeting(mc) {
 
 // ---------- 取消会议 ----------
 $("btn-cancel").onclick = async () => {
-  const code = $("c-card").value.trim().toUpperCase();
+  const code = currentCard;
   const meetingCode = $("c-code").value.trim();
-  if (!code || !meetingCode) { $("cancel-info").innerHTML = `<span class="bad">请填写卡密与会议号</span>`; return; }
+  if (!code || !meetingCode) { $("cancel-info").innerHTML = `<span class="bad">请先绑定卡密并填写会议号</span>`; return; }
   $("cancel-info").innerHTML = "取消中…";
   const { data } = await api("/api/meeting/cancel", { code, meeting_code: meetingCode });
   if (!data.ok) {
@@ -537,11 +638,7 @@ $("btn-cancel").onclick = async () => {
   $("cancel-info").innerHTML = `<span class="ok">已取消：${data.subject}</span>`;
 };
 
-// ---------- 文字建会 ----------
-$("btn-t-verify").onclick = () => {
-  verifyCard($("t-card").value, { infoId: "t-card-info", formIds: ["text-form"] });
-};
-
+// ---------- 文字建会（卡密已在页面顶部统一绑定） ----------
 $("btn-text-create").onclick = async () => {
   if (creating) return;
   const text = $("rawtext").value.trim();
@@ -563,12 +660,7 @@ $("btn-text-create").onclick = async () => {
   pollTask(r1.data.task_id, "text-info", "text-invite-box", "text-result");
 };
 
-$("btn-text-copy").onclick = () => {
-  const text = $("text-invite-box").textContent;
-  if (navigator.clipboard) navigator.clipboard.writeText(text);
-  $("btn-text-copy").textContent = "已复制 ✓";
-  setTimeout(() => $("btn-text-copy").textContent = "复制邀请信息", 1500);
-};
+$("btn-text-copy").onclick = () => copyInvite("btn-text-copy", "text-invite-box");
 
 // ---------- 从管理后台跳转：自动预填管理员密钥 ----------
 (function fromAdmin(){
