@@ -11,6 +11,8 @@
 <link rel="apple-touch-icon" href="icon-192.png" />
 <title>会议创建</title>
 <script src="config.js"></script>
+<script src="version.js"></script>
+<script src="pwa-update.js"></script>
 <style>
   :root { --brand:#07c160; --bg:#f2f3f5; --card:#fff; --text:#1f1f1f; --muted:#888; --danger:#fa5151; --line:#e7e7e7; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -92,6 +94,8 @@
     padding:10px 14px; margin-bottom:14px; font-size:13px; box-shadow:0 2px 8px rgba(7,193,96,.22); }
   .version-bar b { font-size:15px; letter-spacing:.3px; }
   .version-bar .vnote { opacity:.92; font-size:12px; text-align:right; }
+  .version-bar .vbtn { width:auto; margin:0; padding:6px 10px; font-size:12px; font-weight:600;
+    color:#07c160; background:#fff; border:none; border-radius:7px; white-space:nowrap; }
 
   /* 卡密绑定区（与管理员后台一致） */
   .bind-row { display:flex; gap:8px; align-items:stretch; }
@@ -117,9 +121,10 @@
 </head>
 <body>
 <div class="wrap">
-  <div class="version-bar" id="version-bar" data-version="2.1.0" title="当前页面版本；看不到新功能请强制刷新（Ctrl+F5）或清缓存">
-    <b>会议创建 · v2.1.0</b>
-    <span class="vnote">2026-12-03 更新<br>全局卡密绑定 + 手机复制修复</span>
+  <div class="version-bar" id="version-bar" data-version="2.2.0" title="当前页面版本；发现不是最新版请点右侧「检查更新」">
+    <b>会议创建 · v2.2.0</b>
+    <span class="vnote">2026-12-03 更新<br>版本化自动刷新</span>
+    <button class="vbtn" id="btn-check-update" title="清除本机旧缓存并重新加载最新版本">检查更新</button>
   </div>
 
   <!-- 全局卡密绑定区：创建会议 / 文字建会 / 取消会议共用一次绑定 -->
@@ -673,12 +678,10 @@ $("btn-text-copy").onclick = () => copyInvite("btn-text-copy", "text-invite-box"
   } catch(e) {}
 })();
 
-// ---------- PWA：注册 Service Worker ----------
-if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => {
-    navigator.serviceWorker.register("sw.js").catch(() => {});
-  });
-}
+// ---------- 版本号 + PWA 自动更新（参照知期） ----------
+MKBUpdate.renderVersion("version-bar", MKBUpdate.version);
+MKBUpdate.bindCheckButton("btn-check-update");
+MKBUpdate.initUserPWA();
 
 </script>
 </body>

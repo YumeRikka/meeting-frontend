@@ -82,13 +82,18 @@
     padding:10px 14px; margin-bottom:14px; font-size:13px; box-shadow:0 2px 8px rgba(7,193,96,.22); }
   .version-bar b { font-size:15px; letter-spacing:.3px; }
   .version-bar .vnote { opacity:.92; font-size:12px; text-align:right; }
+  .version-bar .vbtn { width:auto; margin:0; padding:6px 10px; font-size:12px; font-weight:600;
+    color:#07c160; background:#fff; border:none; border-radius:7px; white-space:nowrap; }
 </style>
+<script src="version.js"></script>
+<script src="pwa-update.js"></script>
 </head>
 <body data-page-node-id="Y8Jfsh8B7K8coCoNupA3Y7">
 <div class="wrap" data-page-node-id="0CYi6ZuGbUCu03QeKQzXtg">
-  <div class="version-bar" id="version-bar" data-version="2.3.0" title="当前后台页面版本，改版后会更新；如果看不到新功能，请强制刷新（Ctrl+F5）">
-    <b>卡密管理后台 · v2.4.0</b>
-    <span class="vnote">2026-12-02 更新<br>删除账号+凭证明文+登录修复</span>
+  <div class="version-bar" id="version-bar" data-version="2.4.1" title="当前后台页面版本；发现不是最新版请点右侧「检查更新」">
+    <b>卡密管理后台 · v2.4.1</b>
+    <span class="vnote">2026-12-03 更新<br>版本号自动刷新</span>
+    <button class="vbtn" id="btn-check-update" title="清除本机旧缓存并重新加载最新版本">检查更新</button>
   </div>
   <div class="card" data-page-node-id="aY96z79M0dxs80zV7G3Qvp">
     <h1 data-page-node-id="1K4Ck6URE7yx2BVvh3eTqh">生成卡密</h1>
@@ -832,6 +837,10 @@ $("btn-save-settings").onclick = saveSettings;
 $("btn-cred-save").onclick = saveCredentials;
 $("btn-cred-test").onclick = testCredentials;
 // 账号/策略/凭证在「验证并绑定」成功后由 bindToken 统一加载，这里不再自动加载。
+
+// ---------- 版本号 + 检查更新（用户端同款；后台无 SW，清缓存+重载即可） ----------
+MKBUpdate.renderVersion("version-bar", MKBUpdate.adminVersion);
+MKBUpdate.bindCheckButton("btn-check-update");
 </script>
 </body>
 </html>
