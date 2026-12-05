@@ -185,16 +185,33 @@ def record_meeting(code, meeting_code, subject, url, account, host_key, start, e
     conn.close()
 
 
-def list_meetings(code=None):
-    """返回会议记录。code 为空=全部；传入卡密=该卡全部。按时间倒序。"""
+def list_meetings(code=None, from_ts=None, to_ts=None, limit=None):
+    """返回会议记录，按会议开始时间倒序。
+
+    code 为空=全部；传入卡密=该卡全部。
+    from_ts / to_ts 为会议开始时间（unix 秒，含端点），任一为空表示不限。
+    limit 为可选条数上限（None=全部）。
+    """
     init_db()
     conn = _conn()
+    where, args = [], []
     if code:
-        rows = conn.execute(
-            "SELECT * FROM meetings WHERE code=? ORDER BY created_at DESC", (_norm(code),)
-        ).fetchall()
-    else:
-        rows = conn.execute("SELECT * FROM meetings ORDER BY created_at DESC").fetchall()
+        where.append("code=?")
+        args.append(_norm(code))
+    if from_ts is not None:
+        where.append("start>=?")
+        args.append(int(from_ts))
+    if to_ts is not None:
+        where.append("start<=?")
+        args.append(int(to_ts))
+    sql = "SELECT * FROM meetings"
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    sql += " ORDER BY start DESC, created_at DESC"
+    if limit is not None:
+        sql += " LIMIT ?"
+        args.append(int(limit))
+    rows = conn.execute(sql, args).fetchall()
     conn.close()
     return [dict(r) for r in rows]
 

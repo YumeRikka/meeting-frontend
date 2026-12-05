@@ -520,13 +520,25 @@ def user_meetings():
     code = (request.args.get("code") or "").strip().upper()
     if not code:
         return _err("invalid_params", detail="缺少卡密")
+
+    # 可选时间过滤：from / to 为会议开始时间的 unix 秒（含端点）
+    def _ts_arg(name):
+        raw = (request.args.get(name) or "").strip()
+        if not raw:
+            return None
+        try:
+            return int(raw)
+        except ValueError:
+            return None
+    from_ts, to_ts = _ts_arg("from"), _ts_arg("to")
+
     # 管理员密钥：直接列出其建过的会议（无需在 cards 表中存在）
     if _is_admin_code(code):
-        rows = cards.list_meetings(code)
+        rows = cards.list_meetings(code, from_ts, to_ts)
         return jsonify({"ok": True, "meetings": rows})
     if not cards.exists(code):
         return _err("not_found")
-    rows = cards.list_meetings(code)
+    rows = cards.list_meetings(code, from_ts, to_ts)
     return jsonify({"ok": True, "meetings": rows})
 
 

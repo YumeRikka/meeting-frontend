@@ -170,6 +170,39 @@ class TestFlaskAPI(unittest.TestCase):
         self.assertTrue(r.get_json()["ok"])
         self.assertEqual(len(r.get_json()["meetings"]), 1)
 
+    def test_meetings_filter_by_time(self):
+        """按开始时间 from/to 过滤会议历史，含端点；不过滤时返回全部。"""
+        tm.create_meeting_smart = self._fake_ok
+        code = self._make_card(quota=3)
+        starts = [self.start + 86400 * i for i in (1, 5, 10)]
+        for i, st in enumerate(starts):
+            r = self.client.post(
+                "/api/meeting/create",
+                json={"code": code, "subject": f"筛选{i}", "start": st, "end": st + 3600},
+            )
+            self._wait_progress(r.get_json()["task_id"])
+
+        all_rows = self.client.get(f"/api/meetings?code={code}").get_json()["meetings"]
+        self.assertEqual(len(all_rows), 3)
+
+        # 只取中间那场（含端点）
+        r = self.client.get(f"/api/meetings?code={code}&from={starts[1]}&to={starts[1]}")
+        rows = r.get_json()["meetings"]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["subject"], "筛选1")
+
+        # 范围取前两场
+        r = self.client.get(f"/api/meetings?code={code}&from={starts[0]}&to={starts[1] + 1}")
+        self.assertEqual(len(r.get_json()["meetings"]), 2)
+
+        # 无匹配范围
+        r = self.client.get(f"/api/meetings?code={code}&from={starts[2] + 100000}")
+        self.assertEqual(len(r.get_json()["meetings"]), 0)
+
+        # 无效时间参数被忽略（等价全部）
+        r = self.client.get(f"/api/meetings?code={code}&from=not-a-number")
+        self.assertEqual(len(r.get_json()["meetings"]), 3)
+
     # ---- 工具 ----
     def _wait_progress(self, task_id, max_polls=50):
         for _ in range(max_polls):

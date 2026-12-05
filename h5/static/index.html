@@ -117,13 +117,25 @@
   th, td { text-align:left; padding:7px 4px; border-bottom:1px solid var(--line); }
   th { color:var(--muted); font-weight:600; }
   .mc-cancel { width:auto; margin:0; padding:5px 9px; font-size:12px; font-weight:400; background:var(--danger); }
+  .mc-copy { width:auto; margin:0; padding:5px 9px; font-size:12px; font-weight:400; background:var(--brand); }
+  /* 会议历史筛选 */
+  .filter-row { display:flex; align-items:center; gap:6px; }
+  .filter-row input[type=date] { flex:1; min-width:0; padding:8px 6px; font-size:13px; }
+  .filter-sep { font-size:12px; color:var(--muted); }
+  .filter-actions { display:flex; align-items:center; gap:8px; margin-top:8px; }
+  .filter-actions button { flex:0 0 auto; }
+  .filter-count { font-size:12px; color:var(--muted); margin-left:auto; }
+  #my-meetings-list { margin-top:12px; overflow-x:auto; }
+  #my-meetings-list .invite-mini { display:none; font-size:12px; color:var(--muted); background:#fafafa;
+    border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin:6px 0; white-space:pre-wrap; word-break:break-all; }
+  #my-meetings-list .invite-mini.show { display:block; }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <div class="version-bar" id="version-bar" data-version="2.2.0" title="当前页面版本；发现不是最新版请点右侧「检查更新」">
-    <b>会议创建 · v2.2.0</b>
-    <span class="vnote">2026-12-03 更新<br>版本化自动刷新</span>
+  <div class="version-bar" id="version-bar" data-version="2.3.0" title="当前页面版本；发现不是最新版请点右侧「检查更新」">
+    <b>会议创建 · v2.3.0</b>
+    <span class="vnote">2026-12-05 更新<br>会议历史时间查询+复制邀请</span>
     <button class="vbtn" id="btn-check-update" title="清除本机旧缓存并重新加载最新版本">检查更新</button>
   </div>
 
@@ -168,7 +180,17 @@
     </div>
 
     <div class="card hidden" id="my-meetings">
-      <h1>我的会议（可取消）</h1>
+      <h1>我的会议（可查询 / 取消 / 复制邀请）</h1>
+      <div class="filter-row">
+        <input type="date" id="meet-from" title="只看这个日期之后开始的会议（含当天）" />
+        <span class="filter-sep">至</span>
+        <input type="date" id="meet-to" title="只看这个日期之前开始的会议（含当天）" />
+      </div>
+      <div class="filter-actions">
+        <button class="mini ghost" id="btn-meet-query" title="按上面选的日期范围查询会议历史">查询</button>
+        <button class="mini ghost" id="btn-meet-reset" title="清除日期条件，显示全部会议历史">全部</button>
+        <span class="filter-count" id="meet-count"></span>
+      </div>
       <div id="my-meetings-list" class="info">载入中…</div>
     </div>
   </div>
@@ -593,28 +615,83 @@ $("btn-create").onclick = async () => {
 $("btn-copy").onclick = () => copyInvite("btn-copy", "invite-box");
 
 // ---------- 我的会议（历史 / 取消） ----------
+function esc(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function fmtMc(mc){ return String(mc).replace(/\D/g, "").padStart(9, "0").replace(/(\d{3})(\d{3})(\d{3})/, "$1-$2-$3"); }
 function fmtTime(ts){ if(!ts) return "-"; const d = new Date(ts * 1000); return `${d.getMonth()+1}/${d.getDate()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; }
+
+// 历史记录重建邀请文案（字段与建会成功时一致）
+function inviteFromHistory(m){
+  const inv = {
+    account: m.account || "", subject: m.subject || "", start: m.start || 0,
+    duration: Math.max(0, Math.round(((m.end || m.start) - (m.start || 0)) / 60)),
+    url: m.url || "", code: m.meeting_code || "", host_key: m.host_key || ""
+  };
+  return fmtInvite(inv);
+}
+
+// 把 YYYY-MM-DD 转成时间戳：起始取当天 00:00:00，结束取当天 23:59:59（本地时区=北京时间）
+function dayTs(dateStr, isEnd){
+  if (!dateStr) return null;
+  const [y, mo, d] = dateStr.split("-").map(Number);
+  if (!y || !mo || !d) return null;
+  const dt = new Date(y, mo - 1, d, isEnd ? 23 : 0, isEnd ? 59 : 0, isEnd ? 59 : 0);
+  return Math.floor(dt.getTime() / 1000);
+}
 
 async function loadMyMeetings(code) {
   if (!code) return;
   const box = $("my-meetings-list");
   if (!box) return;
-  const { data } = await api("/api/meetings?code=" + encodeURIComponent(code), null, true);
+  const from = dayTs($("meet-from").value, false);
+  const to = dayTs($("meet-to").value, true);
+  let url = "/api/meetings?code=" + encodeURIComponent(code);
+  if (from) url += "&from=" + from;
+  if (to) url += "&to=" + to;
+  const { data } = await api(url, null, true);
   if (!data.ok) { $("my-meetings").classList.add("hidden"); return; }
   $("my-meetings").classList.remove("hidden");
-  if (!data.meetings.length) { box.innerHTML = `<div class="info">该卡暂无会议记录</div>`; return; }
-  let html = `<table><tr><th>会议号</th><th>主题</th><th>时间</th><th>状态</th><th></th></tr>`;
-  data.meetings.forEach(m => {
+  const rows = data.meetings || [];
+  $("meet-count").textContent = `共 ${rows.length} 场`;
+  if (!rows.length) {
+    box.innerHTML = `<div class="info">${(from || to) ? "该日期范围内没有会议记录" : "该卡暂无会议记录"}</div>`;
+    return;
+  }
+  let html = `<table><tr><th>会议号</th><th>主题 / 时间</th><th>状态</th><th>操作</th></tr>`;
+  rows.forEach((m, i) => {
     const cancelled = m.status === "cancelled";
-    html += `<tr><td>${fmtMc(m.meeting_code)}</td><td>${m.subject || ""}</td><td>${fmtTime(m.start)}</td>`
+    const subject = m.subject || "";
+    html += `<tr><td>${fmtMc(m.meeting_code)}</td>`
+         +  `<td>${esc(subject)}<br><span class="info">${fmtTime(m.start)}</span></td>`
          +  `<td>${cancelled ? '<span class="bad">已取消</span>' : '<span class="ok">有效</span>'}</td>`
-         +  `<td>${cancelled ? "" : `<button class="mc-cancel" data-mc="${m.meeting_code}">取消</button>`}</td></tr>`;
+         +  `<td><button class="mc-copy" data-idx="${i}" title="复制创建时给出的完整邀请信息">复制邀请</button>`
+         +  `${cancelled ? "" : `<button class="mc-cancel" data-mc="${m.meeting_code}" title="取消这场会议">取消</button>`}</td></tr>`;
+    html += `<tr><td colspan="4"><div class="invite-mini" id="invite-h-${i}"></div></td></tr>`;
   });
   html += `</table>`;
   box.innerHTML = html;
+  box.querySelectorAll(".mc-copy").forEach(b => b.onclick = () => {
+    const m = rows[Number(b.dataset.idx)];
+    const text = inviteFromHistory(m);
+    $("invite-h-" + b.dataset.idx).textContent = text;
+    $("invite-h-" + b.dataset.idx).classList.add("show");
+    copyText(text).then(ok => {
+      b.textContent = ok ? "已复制 ✓" : "长按复制";
+      if (!ok) toast("自动复制失败，已在下方展开文本，请长按复制", "bad");
+      setTimeout(() => { b.textContent = "复制邀请"; }, ok ? 1500 : 5000);
+    });
+  });
   box.querySelectorAll(".mc-cancel").forEach(b => b.onclick = () => cancelMyMeeting(b.dataset.mc));
 }
+
+$("btn-meet-query").onclick = () => {
+  const from = $("meet-from").value, to = $("meet-to").value;
+  if (from && to && from > to) { toast("开始日期不能晚于结束日期", "bad"); return; }
+  loadMyMeetings(currentCard);
+};
+$("btn-meet-reset").onclick = () => {
+  $("meet-from").value = ""; $("meet-to").value = "";
+  loadMyMeetings(currentCard);
+};
 
 async function cancelMyMeeting(mc) {
   if (!confirm(`确定取消会议 ${fmtMc(mc)}？`)) return;
