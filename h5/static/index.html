@@ -119,6 +119,9 @@
   .mc-cancel { width:auto; margin:0; padding:5px 9px; font-size:12px; font-weight:400; background:var(--danger); }
   .mc-copy { width:auto; margin:0; padding:5px 9px; font-size:12px; font-weight:400; background:var(--brand); }
   /* 会议历史筛选 */
+  .label-row { display:flex; align-items:center; justify-content:space-between; }
+  .label-row label { margin:12px 0 6px; }
+  .label-row button { margin-top:6px; }
   .filter-row { display:flex; align-items:center; gap:6px; }
   .filter-row input[type=date] { flex:1; min-width:0; padding:8px 6px; font-size:13px; }
   .filter-sep { font-size:12px; color:var(--muted); }
@@ -133,9 +136,9 @@
 </head>
 <body>
 <div class="wrap">
-  <div class="version-bar" id="version-bar" data-version="2.3.0" title="当前页面版本；发现不是最新版请点右侧「检查更新」">
-    <b>会议创建 · v2.3.0</b>
-    <span class="vnote">2026-12-05 更新<br>会议历史时间查询+复制邀请</span>
+  <div class="version-bar" id="version-bar" data-version="2.4.0" title="当前页面版本；发现不是最新版请点右侧「检查更新」">
+    <b>会议创建 · v2.4.0</b>
+    <span class="vnote">2026-12-13 更新<br>一键清空+中文时间+模糊标签</span>
     <button class="vbtn" id="btn-check-update" title="清除本机旧缓存并重新加载最新版本">检查更新</button>
   </div>
 
@@ -211,11 +214,15 @@
   <div class="panel" id="panel-text">
     <div class="card hidden" id="text-form">
       <h1>② 粘贴会议信息</h1>
-      <label>格式示例（会议名称 / 会议时间 各一行）</label>
+      <label>格式示例（会议主题 / 时间 各一行，标签可写「会议名称/标题/议题」「时间/时间段」）</label>
       <div class="eg">会议名称：周会
-会议时间：8月16日 18:00-19:00</div>
-      <label>在此粘贴</label>
-      <textarea id="rawtext" placeholder="会议名称：xxx&#10;会议时间：x月x日 XX:xx-XX:xx"></textarea>
+会议时间：8月16日 18:00-19:00
+（也支持：会议主题：周会 / 时间：8月16日 上午9点-12点）</div>
+      <div class="label-row">
+        <label>在此粘贴</label>
+        <button class="mini ghost" id="btn-text-clear" title="一键清空下面输入框的内容">清空内容</button>
+      </div>
+      <textarea id="rawtext" placeholder="会议名称：xxx&#10;会议时间：x月x日 XX:xx-XX:xx&#10;也支持上午9点-12点"></textarea>
       <button id="btn-text-create">解析并创建会议</button>
       <div class="info" id="text-info"></div>
     </div>
@@ -721,6 +728,14 @@ $("btn-cancel").onclick = async () => {
 };
 
 // ---------- 文字建会（卡密已在页面顶部统一绑定） ----------
+$("btn-text-clear").onclick = () => {
+  $("rawtext").value = "";
+  $("text-info").innerHTML = "";
+  $("text-result").classList.add("hidden");
+  $("text-invite-box").textContent = "";
+  toast("已清空输入内容", "ok");
+};
+
 $("btn-text-create").onclick = async () => {
   if (creating) return;
   const text = $("rawtext").value.trim();

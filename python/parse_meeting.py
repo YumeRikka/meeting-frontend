@@ -69,8 +69,50 @@ def parse_duration(text):
     return mins or 30
 
 
+# 时段词：上午/下午/晚上等，用于把 9点 归一到 09:00 / 21:00
+_PERIODS = ("上午", "下午", "晚上", "早上", "中午", "凌晨", "傍晚", "今晚")
+_PM_WORDS = ("下午", "晚上", "傍晚", "今晚", "中午")
+_AM_WORDS = ("上午", "早上", "凌晨")
+# 时间点：兼容 18:00 / 18：00 / 9点 / 9点半 / 9时30分；排除「1小时」这类时长误匹配
+_CLOCK_RE = re.compile(
+    r"(?:(?P<period>上午|下午|晚上|早上|中午|凌晨|傍晚|今晚)\s*)?"
+    r"(?P<h>\d{1,2})(?!\s*(?:小时|分钟))\s*(?:[:：点]|时)\s*"
+    r"(?P<m>半|\d{1,2})?\s*分?"
+)
+
+
+def _clocks(s):
+    """从时间字符串里提取 [(hour24, minute), ...]，兼容中文时段/「点」写法。
+
+    第二个及之后的时间若没写时段词，继承前一个的时段（「下午2点-4点」→14:00-16:00）。
+    """
+    tokens = []
+    for m in _CLOCK_RE.finditer(s or ""):
+        raw_m = m.group("m")
+        minute = 30 if raw_m == "半" else (int(raw_m) if raw_m and raw_m.isdigit() else 0)
+        tokens.append([int(m.group("h")), minute, m.group("period")])
+
+    # 全局时段兜底：如「下午 2点-4点」（时段词与数字分离）
+    global_period = next((p for p in _PERIODS if p in (s or "")), None)
+
+    out, inherited = [], None
+    for i, (h, mi, period) in enumerate(tokens):
+        explicit = period or (global_period if i == 0 else None)
+        effective = explicit or inherited
+        if effective in _PM_WORDS and h < 12:
+            h += 12
+        elif effective in _AM_WORDS and h == 12 and explicit:
+            h = 0  # 显式「上午12点」= 凌晨0点；继承来的 12点（上午9点-12点）保持中午12点
+        elif not effective and h <= 6:
+            h += 12  # 无时段词且 1-6 点按下午算（会议场景极少凌晨）
+        if explicit:
+            inherited = explicit
+        out.append((h, mi))
+    return out
+
+
 def parse_time_label(s):
-    """解析起止时间段写法，如「8月13日 11:00-12:00」。时长 = 结束 - 开始。"""
+    """解析起止时间段写法，如「8月13日 11:00-12:00」或「8月16日 上午9点-12:00」。时长 = 结束 - 开始。"""
     now = timeutil.now_cn()
     mm = re.search(r"(\d{1,2})\s*月", s)
     dd = re.search(r"(\d{1,2})\s*日", s)
@@ -89,15 +131,17 @@ def parse_time_label(s):
     else:
         base = now  # 没写日期则按今天
 
-    times = re.findall(r"(\d{1,2})[:：](\d{2})", s)
+    times = _clocks(s)
     if len(times) >= 2:
-        h1, m1 = int(times[0][0]), int(times[0][1])
-        h2, m2 = int(times[1][0]), int(times[1][1])
+        h1, m1 = times[0]
+        h2, m2 = times[1]
         start = base.replace(hour=h1, minute=m1)
         end = base.replace(hour=h2, minute=m2)
+        if end < start:
+            end += timedelta(days=1)  # 跨零点（晚上11点-凌晨1点）
         duration = max(1, int((end - start).total_seconds() // 60))
     elif len(times) == 1:
-        h1, m1 = int(times[0][0]), int(times[0][1])
+        h1, m1 = times[0]
         start = base.replace(hour=h1, minute=m1)
         duration = 60
     else:
@@ -106,22 +150,40 @@ def parse_time_label(s):
     return timeutil.naive_cn_to_ts(start), duration
 
 
+# 标签别名：会议名称/主题/标题/议题，会议时间/时间/时间段/日期 等模糊写法
+_SUBJECT_ALIASES = ("会议名称", "会议主题", "会议标题", "会议议题", "会议名", "主题", "标题", "议题", "名称")
+_TIME_ALIASES = ("会议时间", "会议时段", "Meeting Time", "开会时间", "起止时间", "时间段", "时间", "时段", "日期", "会议日期")
+_SUB_RE = "|".join(sorted(_SUBJECT_ALIASES, key=len, reverse=True))
+_TIME_RE_ALIAS = "|".join(sorted(_TIME_ALIASES, key=len, reverse=True))
+# 标签需后跟冒号或空白，避免正文里的「时间管理」被误当标签
+_LABEL_RE = re.compile(
+    rf"(?P<sub>{_SUB_RE})\s*[:：]\s*|(?P<time>{_TIME_RE_ALIAS})\s*[:：]\s*"
+)
+
+
+def _has_subject_label(text):
+    return bool(re.search(rf"(?:{_SUB_RE})\s*[:：]", text))
+
+
+def _has_time_label(text):
+    return bool(re.search(rf"(?:{_TIME_RE_ALIAS})\s*[:：]", text))
+
+
 def _extract_labeled(text):
-    """从标签式文本里抽出 (会议主题, 时间字符串)。"""
+    """从标签式文本里抽出 (会议主题, 时间字符串)，支持别名与单行/多行混排。"""
     subject, time_str = "", ""
-    lines = text.splitlines()
-    # 单行混合：会议名称/会议时间 在同一行
-    if len(lines) == 1 and "会议名称" in lines[0] and "会议时间" in lines[0]:
-        m = re.search(r"会议名称\s*[:：]?\s*(.+?)\s*会议时间\s*[:：]?\s*(.+)", text)
-        if m:
-            subject, time_str = m.group(1).strip(), m.group(2).strip()
-    else:
-        for line in lines:
-            line = line.strip()
-            if "会议名称" in line or "会议主题" in line:
-                subject = re.sub(r"^.*?(?:会议名称|会议主题)\s*[:：]?", "", line).strip()
-            elif "会议时间" in line:
-                time_str = re.sub(r"^.*?会议时间\s*[:：]?", "", line).strip()
+    spans = []
+    for m in _LABEL_RE.finditer(text):
+        kind = "subject" if m.group("sub") else "time"
+        spans.append((m.start(), m.end(), kind))
+
+    for i, (start, end, kind) in enumerate(spans):
+        value_end = spans[i + 1][0] if i + 1 < len(spans) else len(text)
+        value = text[end:value_end].strip()
+        if kind == "subject" and not subject:
+            subject = value
+        elif kind == "time" and not time_str:
+            time_str = value
     return subject, time_str
 
 
@@ -139,11 +201,11 @@ def parse_meeting_text(text):
     if not text:
         return None
 
-    # 路径 A：标签式（会议名称/会议主题/会议时间 任一出现即走标签解析）
-    if any(k in text for k in ("会议名称", "会议主题", "会议时间")):
+    # 路径 A：标签式（名称/时间任一别名出现即走标签解析）
+    if _has_subject_label(text) or _has_time_label(text):
         subject, time_str = _extract_labeled(text)
         start, duration = parse_time_label(time_str)
-        time_found = bool(re.search(r"\d{1,2}[:：]\d{2}", time_str))
+        time_found = bool(_clocks(time_str))
         return {
             "subject": subject or "会议",
             "start": start,
@@ -163,7 +225,9 @@ def parse_meeting_text(text):
 
     start = parse_start_time(text)
     duration = parse_duration(text)
-    time_found = bool(re.search(r"\d{1,2}[:：]\d{2}", text))
+    time_found = bool(re.search(r"\d{1,2}[:：]\d{2}", text)) or bool(
+        re.search(r"(?:上午|下午|晚上|早上|中午|凌晨)?\s*\d{1,2}\s*(?:点|时)", text)
+    )
     return {
         "subject": subject or "会议",
         "start": start,
