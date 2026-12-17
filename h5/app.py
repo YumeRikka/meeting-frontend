@@ -593,6 +593,9 @@ def admin_accounts_list():
             "has_password": bool(a.get("password")),
             "source": a.get("source", "manual"),
             "phone": a.get("phone", ""),
+            "verify_status": a.get("verify_status", ""),   # ok / failed / ""
+            "verified_at": a.get("verified_at") or 0,      # unix 秒，0=从未验证
+            "verify_detail": a.get("verify_detail", ""),
         })
     enabled = sum(1 for a in out if a["enabled"])
     return jsonify({"ok": True, "accounts": out, "enabled": enabled, "total": len(out)})
@@ -763,6 +766,23 @@ def admin_login_cancel():
     return jsonify({"ok": ok})
 
 
+def _save_verify_result(userid, ok, detail=""):
+    """把单个账号的验证结果写回 accounts.json（原子写），供列表展示状态与最后验证时间。"""
+    data = _read_json(ACCOUNTS_PATH, {"accounts": []})
+    hit = False
+    for a in data.get("accounts", []):
+        if a.get("userid") == userid:
+            a["verify_status"] = "ok" if ok else "failed"
+            a["verified_at"] = int(time.time())
+            a["verify_detail"] = str(detail or "")[:200]
+            hit = True
+            break
+    if hit:
+        _write_json(ACCOUNTS_PATH, data)
+        _reload_accounts()
+    return hit
+
+
 @app.route("/api/admin/accounts/verify", methods=["POST", "OPTIONS"])
 def admin_login_verify():
     if request.method == "OPTIONS":
@@ -774,10 +794,82 @@ def admin_login_verify():
     if not userid:
         return _err("invalid_params")
     try:
-        ok = tm.check_login_status(userid)
+        ok = bool(tm.check_login_status(userid))
     except Exception as e:
-        return _err("verify_failed", detail=str(e))
-    return jsonify({"ok": True, "logged_in": bool(ok)})
+        _save_verify_result(userid, False, f"验证异常：{e}")
+        return jsonify({"ok": True, "logged_in": False, "detail": str(e)})
+    _save_verify_result(userid, ok)
+    return jsonify({"ok": True, "logged_in": ok})
+
+
+VERIFY_TASKS = {}
+VERIFY_LOCK = threading.Lock()
+
+
+def _run_verify_all(task_id, userids):
+    """后台逐个验证账号登录态，每个结果即时落盘并更新任务进度。"""
+    total = len(userids)
+    ok_n = fail_n = 0
+    with VERIFY_LOCK:
+        VERIFY_TASKS[task_id].update({"total": total, "done_count": 0, "message": "开始验证…"})
+    for i, uid in enumerate(userids, 1):
+        with VERIFY_LOCK:
+            VERIFY_TASKS[task_id]["message"] = f"正在验证 {i}/{total}：{uid}"
+        try:
+            ok = bool(tm.check_login_status(uid))
+            detail = ""
+        except Exception as e:
+            ok, detail = False, f"验证异常：{e}"
+        _save_verify_result(uid, ok, detail)
+        if ok:
+            ok_n += 1
+        else:
+            fail_n += 1
+        with VERIFY_LOCK:
+            VERIFY_TASKS[task_id].update({"done_count": i, "ok_count": ok_n, "fail_count": fail_n})
+        logger.info("[一键验证 %s] %d/%d %s -> %s", task_id[:8], i, total, uid, "有效" if ok else "失效")
+    with VERIFY_LOCK:
+        VERIFY_TASKS[task_id].update({
+            "done": True, "message": f"验证完成：{ok_n} 个有效，{fail_n} 个失效",
+            "ok_count": ok_n, "fail_count": fail_n,
+        })
+
+
+@app.route("/api/admin/accounts/verify-all", methods=["POST", "OPTIONS"])
+def admin_accounts_verify_all():
+    if request.method == "OPTIONS":
+        return "", 204
+    if not _admin_ok():
+        return _err("forbidden", status=403)
+    d = _json() or {}
+    enabled_only = bool(d.get("enabled_only", False))
+    data = _read_json(ACCOUNTS_PATH, {"accounts": []})
+    userids = [
+        a.get("userid") for a in data.get("accounts", [])
+        if a.get("userid") and (not enabled_only or a.get("enabled", True))
+    ]
+    if not userids:
+        return _err("invalid_params", detail="没有可验证的账号")
+    with VERIFY_LOCK:
+        if any(not t.get("done") for t in VERIFY_TASKS.values()):
+            return _err("busy", detail="已有验证任务进行中")
+        task_id = uuid.uuid4().hex
+        VERIFY_TASKS[task_id] = {
+            "total": len(userids), "done_count": 0, "ok_count": 0, "fail_count": 0,
+            "message": "准备中…", "done": False,
+        }
+    threading.Thread(target=_run_verify_all, args=(task_id, userids), daemon=True).start()
+    return jsonify({"ok": True, "task_id": task_id})
+
+
+@app.route("/api/admin/accounts/verify-progress", methods=["GET"])
+def admin_accounts_verify_progress():
+    if not _admin_ok():
+        return _err("forbidden", status=403)
+    task_id = (request.args.get("task") or "").strip()
+    with VERIFY_LOCK:
+        s = VERIFY_TASKS.get(task_id)
+        return jsonify(dict(s)) if s else _err("not_found")
 
 
 # ---------- 管理员：企业通讯录自动发现 ----------

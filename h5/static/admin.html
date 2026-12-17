@@ -47,6 +47,11 @@
   .badge.cap { background:#eef3ff; color:#3a6df0; }
   .badge.cap500 { background:#fff3e0; color:#e08600; }
   .badge.src { background:#f2f3f5; color:var(--muted); }
+  .badge.vok { background:#e8f8ee; color:var(--brand); }
+  .badge.vfail { background:#fdeaea; color:var(--danger); }
+  .badge.vnone { background:#f2f3f5; color:var(--muted); }
+  .acct .verify-line { font-size:11px; color:var(--muted); margin-top:3px; }
+  .verify-progress { margin:0 0 8px; padding:8px 10px; background:#f6f7f8; border-radius:8px; }
   .acct { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px 0; border-bottom:1px solid var(--line); }
   .acct .meta b { font-size:14px; }
   .acct .meta .uid { color:var(--muted); font-size:12px; }
@@ -90,9 +95,9 @@
 </head>
 <body data-page-node-id="Y8Jfsh8B7K8coCoNupA3Y7">
 <div class="wrap" data-page-node-id="0CYi6ZuGbUCu03QeKQzXtg">
-  <div class="version-bar" id="version-bar" data-version="2.4.1" title="当前后台页面版本；发现不是最新版请点右侧「检查更新」">
-    <b>卡密管理后台 · v2.4.1</b>
-    <span class="vnote">2026-12-03 更新<br>版本号自动刷新</span>
+  <div class="version-bar" id="version-bar" data-version="2.5.0" title="当前后台页面版本；发现不是最新版请点右侧「检查更新」">
+    <b>卡密管理后台 · v2.5.0</b>
+    <span class="vnote">2026-12-17 更新<br>一键验证账号+状态显示</span>
     <button class="vbtn" id="btn-check-update" title="清除本机旧缓存并重新加载最新版本">检查更新</button>
   </div>
   <div class="card" data-page-node-id="aY96z79M0dxs80zV7G3Qvp">
@@ -143,7 +148,12 @@
   <div class="card" data-page-node-id="hWXEDGyXRaVosX8mRtGIA3">
     <h1 data-page-node-id="5e1uOFrGEivBKENqSPVtsp">会议账号 <button class="mini ghost" id="btn-acct-add" style="float:right;margin:0" title="手动新增一个会议账号：填 userid、登录手机号、密码等" data-page-node-id="CKLYQrZyuKqy2NFVWHahwH">+ 新增账号</button></h1>
     <div style="margin-bottom:10px" data-page-node-id="PaRMvFhK9PUhhgaeX1BOpK">
-      <button class="mini ghost" id="btn-sync" style="margin:0 8px 0 0" title="从腾讯企业通讯录批量拉取账号，勾选后导入（需先在下方配好 operator_id）" data-page-node-id="QO8IkM0BPgP6IJeefr52pY">从企业通讯录同步</button>
+      <button class="mini ghost" id="btn-sync" style="margin:0 8px 6px 0" title="从腾讯企业通讯录批量拉取账号，勾选后导入（需先在下方配好 operator_id）" data-page-node-id="QO8IkM0BPgP6IJeefr52pY">从企业通讯录同步</button>
+      <button class="mini ghost" id="btn-verify-all" style="margin:0 0 6px" title="逐个验证所有账号的登录态，结果和最后验证时间会显示在每个账号下方">一键验证全部</button>
+      <div class="verify-progress" id="verify-progress" style="display:none">
+        <div class="info" id="verify-progress-text" style="margin:0 0 4px"></div>
+        <div class="prog-bar"><i id="verify-progress-bar"></i></div>
+      </div>
       <span class="info" id="acct-summary" style="margin:0" data-page-node-id="rKDjqRPZtIOAy5bvdIgPoK"></span>
     </div>
     <div id="accounts-box" data-page-node-id="vH0yR28RBXbGjKqRaUEyWo"></div>
@@ -564,8 +574,14 @@ async function loadAccounts(){
       const en = a.enabled ? '<span class="badge on">已启用</span>' : '<span class="badge off">已停用</span>';
       const cap = a.capacity === 500 ? '<span class="badge cap500">500人·含密钥</span>' : '<span class="badge cap">300人</span>';
       const src = a.source === "discovered" ? '<span class="badge src">通讯录</span>' : "";
+      const vs = a.verify_status === "ok" ? '<span class="badge vok">✓ 已验证</span>'
+               : a.verify_status === "failed" ? '<span class="badge vfail">✗ 已失效</span>'
+               : '<span class="badge vnone">未验证</span>';
+      const vt = a.verified_at
+        ? `最后验证：${esc(fmtTime(a.verified_at))}${a.verify_detail ? ' · ' + esc(a.verify_detail) : ''}`
+        : "尚未验证过";
       return `<div class="acct">
-        <div class="meta"><b>${esc(a.name)}</b> ${en} ${cap} ${src}<br><span class="uid">${esc(a.userid)} ${a.has_password ? "" : "· 无密码"}</span></div>
+        <div class="meta"><b>${esc(a.name)}</b> ${en} ${cap} ${src} ${vs}<br><span class="uid">${esc(a.userid)} ${a.has_password ? "" : "· 无密码"}</span><br><span class="verify-line">${vt}</span></div>
         <div class="acts">
           <button data-act="qr" data-uid="${esc(a.userid)}" title="弹出二维码，用手机腾讯会议 App 扫码登录">扫码登录</button>
           <button data-act="pw" data-uid="${esc(a.userid)}" title="用账号密码登录（需已存密码）">密码登录</button>
@@ -690,6 +706,36 @@ async function verifyAcct(uid){
   if (d.logged_in) toast("登录态有效 ✓", "ok");
   else toast("登录态已失效，请重新登录", "bad");
   loadAccounts();
+}
+
+// ---------- 一键验证全部账号（异步任务 + 进度轮询） ----------
+let _verifyTimer = null;
+async function verifyAllAccounts(){
+  if (_verifyTimer){ toast("已有验证任务进行中", "bad"); return; }
+  const r = await authPost("/api/admin/accounts/verify-all", { enabled_only: false });
+  if (!r.ok){ toast("启动验证失败：" + (r.detail || r.reason || ""), "bad"); return; }
+  const task = r.task_id;
+  $("btn-verify-all").disabled = true;
+  $("verify-progress").style.display = "block";
+  $("verify-progress-bar").style.width = "0%";
+  $("verify-progress-text").textContent = "正在验证…";
+
+  _verifyTimer = setInterval(async () => {
+    let s;
+    try { s = await authGet("/api/admin/accounts/verify-progress?task=" + encodeURIComponent(task)); }
+    catch(e){ return; }
+    if (!s.ok){ clearInterval(_verifyTimer); _verifyTimer = null; return; }
+    const pct = s.total ? Math.round((s.done_count || 0) / s.total * 100) : 0;
+    $("verify-progress-bar").style.width = pct + "%";
+    $("verify-progress-text").textContent = s.message || `已验证 ${s.done_count}/${s.total}`;
+    if (s.done){
+      clearInterval(_verifyTimer); _verifyTimer = null;
+      $("btn-verify-all").disabled = false;
+      toast(s.message || "验证完成", (s.fail_count ? "bad" : "ok"));
+      loadAccounts();
+      setTimeout(() => { $("verify-progress").style.display = "none"; }, 3000);
+    }
+  }, 1000);
 }
 
 // ---------- 企业通讯录同步 ----------
@@ -824,6 +870,7 @@ async function testCredentials(){
 
 // ---------- 事件绑定 ----------
 $("btn-acct-add").onclick = () => openAcctModal(null);
+$("btn-verify-all").onclick = verifyAllAccounts;
 $("btn-sync").onclick = openSync;
 $("acct-cancel").onclick = () => $("acct-modal").classList.remove("open");
 $("acct-save").onclick = saveAcct;
