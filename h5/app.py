@@ -700,7 +700,7 @@ def admin_settings_get():
     defaults = {
         "precheck_source": "rest", "precheck_timeout": 10, "conflict_buffer_min": 30,
         "precheck_on_fail": "fallthrough", "account_discovery": "api",
-        "discovery_operator_id": "", "discovery_auto_import": False,
+        "admin_userid": "", "discovery_operator_id": "", "discovery_auto_import": False,
     }
     defaults.update(data)
     return jsonify({"ok": True, "settings": defaults})
@@ -715,8 +715,8 @@ def admin_settings_post():
     d = _json()
     data = _read_json(SETTINGS_PATH, {})
     for k in ["precheck_source", "precheck_timeout", "conflict_buffer_min",
-              "precheck_on_fail", "account_discovery", "discovery_operator_id",
-              "discovery_auto_import"]:
+              "precheck_on_fail", "account_discovery", "admin_userid",
+              "discovery_operator_id", "discovery_auto_import"]:
         if k in d:
             data[k] = d[k]
     _write_json(SETTINGS_PATH, data)
@@ -882,8 +882,10 @@ def admin_discover():
     data = _read_json(SETTINGS_PATH, {})
     operator_id = (data.get("discovery_operator_id") or "").strip()
     if not operator_id:
+        operator_id = (data.get("admin_userid") or "").strip()
+    if not operator_id:
         return _err("invalid_params",
-                    detail="未配置 discovery_operator_id（需有『查看企业通讯录』权限的 userid）")
+                    detail="未配置管理员 UserID / discovery_operator_id（需有『查看企业通讯录』权限的 userid）")
     try:
         users = tm.list_corp_users(operator_id)
     except Exception as e:
@@ -1041,18 +1043,28 @@ def admin_credentials_test():
     creds = tm.reload_credentials()
     if not all([creds.get("APPID"), creds.get("SDKID"), creds.get("SECRET_ID"), creds.get("SECRET_KEY")]):
         return jsonify({"ok": False, "reason": "missing_credentials", "detail": "四个凭证尚未填全"})
-    uid = (tm.get_candidate_accounts() or [("", "")])[0][1]
+    # 优先用「管理员 UserID」（settings.json admin_userid），因为只有管理员账号有调用接口的权限；
+    # 没配置时才回退到会议账号列表的第一个，避免继续用到旧 userid。
+    settings = _read_json(SETTINGS_PATH, {})
+    uid = (settings.get("admin_userid") or "").strip()
+    uid_source = "admin_userid"
     if not uid:
-        return jsonify({"ok": False, "reason": "no_account", "detail": "请先在「会议账号」里配置至少一个 userid"})
+        uid = (tm.get_candidate_accounts() or [("", "")])[0][1]
+        uid_source = "first_account"
+    if not uid:
+        return jsonify({"ok": False, "reason": "no_account",
+                        "detail": "请先在「策略设置」里填写管理员 UserID，或在「会议账号」里配置至少一个 userid"})
     try:
         # 必须直接用 _request（遇错误码会抛异常），不能用 get_meetings——后者把错误吞掉当成「0 场会议」，
         # 会导致白名单未加/凭证错误时误报「凭证有效」。
         tm._request("GET", f"/v1/meetings?userid={uid}&instanceid=1&page_size=1", "")
         return jsonify({"ok": True, "detail": "凭证有效，成功调用腾讯会议接口", "test_userid": uid,
+                        "test_userid_source": uid_source,
                         "source": "json" if any(str(_read_json(CREDENTIALS_PATH, {}).get(k, "")).strip()
                                                 for k in ("APPID", "SDKID", "SECRET_ID", "SECRET_KEY")) else "env"})
     except Exception as e:
-        return jsonify({"ok": False, "reason": "api_error", "detail": str(e)[:300], "test_userid": uid})
+        return jsonify({"ok": False, "reason": "api_error", "detail": str(e)[:300],
+                        "test_userid": uid, "test_userid_source": uid_source})
 
 
 # ---------- 静态前端 ----------

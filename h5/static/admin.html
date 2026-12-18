@@ -173,10 +173,13 @@
       <div data-page-node-id="yQnj8HeihQeTvXOOupHa9Y"><label data-page-node-id="6pHlBl7AISQNwxYS4DB0Bl">预检超时（秒）</label><input id="precheck_timeout" type="number" min="1" value="10" data-page-node-id="XgKLxicgXI1cos5IqHgKdj" /></div>
     </div>
     <label class="switch" style="margin-top:14px" data-page-node-id="uhrA2QtCewPgFHw7JJnSuc"><input type="checkbox" id="precheck_on_fail" data-page-node-id="hPFVluKhwrWccYjA5rjGHn" /> 预检失败时报错而非尽力建会</label>
-    <h1 style="margin-top:18px;font-size:15px" data-page-node-id="hyRcSqo0izjFxY4U5qmmED">企业通讯录同步</h1>
+    <h1 style="margin-top:18px;font-size:15px" data-page-node-id="hyRcSqo0izjFxY4U5qmmED">管理员 UserID（调用接口用）</h1>
+    <label>管理员 UserID（只有管理员账号有接口权限；凭证测试、建会、通讯录同步都优先用它）</label>
+    <input id="admin_userid" placeholder="如 admin1797396447" title="填当前企业的管理员 userid，只有它有调用腾讯会议接口的权限；换企业后改这里即可，不用改文件" />
+    <h1 style="margin-top:18px;font-size:15px" data-page-node-id="hyRcSqo0izjFxY4U5qmmED2">企业通讯录同步</h1>
     <label class="switch" data-page-node-id="2iZxMFS6x6QFc4UParekWn"><input type="checkbox" id="account_discovery" data-page-node-id="fPC2xmM7opNYp3MP5ZAdvf" /> 开启从企业通讯录自动发现账号</label>
-    <label data-page-node-id="UijOBOTDwV6CCgU4lbhUnc">查询账号（operator_id，需有查看企业通讯录权限）</label>
-    <input id="discovery_operator_id" placeholder="如 admin1783592634" data-page-node-id="5GkxGLuCkV1eE9uPP471fD" />
+    <label data-page-node-id="UijOBOTDwV6CCgU4lbhUnc">查询账号（operator_id，留空则默认用上面的管理员 UserID）</label>
+    <input id="discovery_operator_id" placeholder="留空即用管理员 UserID" data-page-node-id="5GkxGLuCkV1eE9uPP471fD" />
     <label class="switch" data-page-node-id="66Tc2MnhDOnMUFQ0ZiZtAg"><input type="checkbox" id="discovery_auto_import" data-page-node-id="CGuXGwgQ7tkpMenDkrWID6" /> 同步时自动接入状态正常的账号</label>
     <button id="btn-save-settings" title="保存上面的预检规则和通讯录同步设置，保存后立即生效" data-page-node-id="TjYezCGEDkyDEHrOUIWoP4">保存策略</button>
     <div class="info" id="settings-info" data-page-node-id="IEPS5EHj5s5hZDYK4nNq9B"></div>
@@ -783,6 +786,7 @@ async function loadSettings(){
   $("precheck_timeout").value = s.precheck_timeout;
   $("precheck_on_fail").checked = s.precheck_on_fail === "abort";
   $("account_discovery").checked = s.account_discovery === "api";
+  $("admin_userid").value = s.admin_userid || "";
   $("discovery_operator_id").value = s.discovery_operator_id || "";
   $("discovery_auto_import").checked = !!s.discovery_auto_import;
   updatePrecheckHint();
@@ -804,6 +808,7 @@ async function saveSettings(){
     precheck_timeout: parseInt($("precheck_timeout").value || 10, 10),
     precheck_on_fail: $("precheck_on_fail").checked ? "abort" : "fallthrough",
     account_discovery: $("account_discovery").checked ? "api" : "off",
+    admin_userid: $("admin_userid").value.trim(),
     discovery_operator_id: $("discovery_operator_id").value.trim(),
     discovery_auto_import: $("discovery_auto_import").checked,
   };
@@ -860,10 +865,12 @@ async function testCredentials(){
   $("cred-info").textContent = "正在用当前凭证测试腾讯接口…";
   const d = await authPost("/api/admin/credentials/test", {});
   if (d.ok){
-    $("cred-info").innerHTML = `<span class="ok">${esc(d.detail)}（测试账号 ${esc(d.test_userid || "")}）</span>`;
+    const src = d.test_userid_source === "admin_userid" ? "管理员 UserID" : "会议账号首个";
+    $("cred-info").innerHTML = `<span class="ok">${esc(d.detail)}（测试账号 ${esc(d.test_userid || "")} · 来源：${src}）</span>`;
     toast("凭证有效 ✓", "ok");
   } else {
-    $("cred-info").innerHTML = `<span class="bad">测试失败：${esc(d.detail || d.reason || "")}</span>`;
+    const src = d.test_userid ? ` · 测试账号 ${esc(d.test_userid)}` : "";
+    $("cred-info").innerHTML = `<span class="bad">测试失败：${esc(d.detail || d.reason || "")}${src}</span>`;
     toast("凭证测试失败", "bad");
   }
 }
