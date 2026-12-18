@@ -584,7 +584,7 @@ async function loadAccounts(){
         ? `最后验证：${esc(fmtTime(a.verified_at))}${a.verify_detail ? ' · ' + esc(a.verify_detail) : ''}`
         : "尚未验证过";
       return `<div class="acct">
-        <div class="meta"><b>${esc(a.name)}</b> ${en} ${cap} ${src} ${vs}<br><span class="uid">${esc(a.userid)} ${a.has_password ? "" : "· 无密码"}</span><br><span class="verify-line">${vt}</span></div>
+        <div class="meta"><b>${esc(a.name)}</b> ${en} ${cap} ${src} ${vs}<br><span class="uid">${esc(a.userid)} ${a.has_password ? "· 有密码" : "· 扫码登录"}</span><br><span class="verify-line">${vt}</span></div>
         <div class="acts">
           <button data-act="qr" data-uid="${esc(a.userid)}" title="弹出二维码，用手机腾讯会议 App 扫码登录">扫码登录</button>
           <button data-act="pw" data-uid="${esc(a.userid)}" title="用账号密码登录（需已存密码）">密码登录</button>

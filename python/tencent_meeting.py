@@ -585,8 +585,9 @@ def log_precheck(details, status, free_name, free_uid):
 def create_meeting_smart(subject, start_ts, duration_min, prefer="web", on_progress=None, min_capacity=None):
     """智能建会：遍历候选账号找一个请求时段空闲的建会；全冲突则返回冲突明细、不建会。
     建会方式：
-      prefer="web"  -> 优先用网页登录建会（不限频，可设名称+主持人密钥）；
-                       该账号无网页密码凭证或网页建会失败时，自动回退 REST API（受 12 次/月限制）。
+      prefer="web"  -> 优先用网页登录建会（不限频，可设名称+主持人密钥）。
+                       网页建会靠已保存的登录态（扫码/密码登录均可，不要求账号配密码）；
+                       网页建会失败且开启 ALLOW_REST_FALLBACK 时才回退 REST API（受 12 次/月限制）。
       prefer="rest" -> 只用 REST API 建会。
     on_progress(index, message): 进度回调（透传给网页建会）。
     返回 dict：
@@ -747,9 +748,10 @@ def _create_via_web(free_name, free_uid, subject, start_ts, duration_min, on_pro
     """用网页登录方式在 free_uid 账号下建会（不限频）。无凭证/未登录会抛错由上层回退。
     会议号优先从结果页抓取；无头环境结果页崩溃抓不到时，用 REST 反查（也不限频）。"""
     cw = _get_create_via_web()
-    creds = cw.load_accounts().get(free_uid)
-    if not creds or not creds.get("password"):
-        raise RuntimeError(f"账号 {free_uid} 未配置网页登录密码（accounts.json）")
+    creds = cw.load_accounts().get(free_uid) or {}
+    # 不再强制检查 password：扫码登录账号靠 profile + cookies 登录态建会，本就无需密码。
+    # 登录态是否有效由 create_via_web.create_meeting 内部校验（profile 不存在/未登录会抛错，
+    # 由上层 create_meeting_smart 换账号重试）。host_key 仍从账号配置读取，缺省回落全局 HOST_KEY。
     end_ts = start_ts + duration_min * 60
     res = cw.create_meeting(
         userid=free_uid,
